@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>world-sim — выбор узла</title>
+</head>
+<body>
+  <h1>world-sim: Этап 2</h1>
+
+  <form method="get" action="/">
+    <label>Seed: <input type="number" name="seed" value="{{ seed }}"></label>
+    <button type="submit">Показать</button>
+  </form>
+
+  <p>Seed {{ seed }} — выберите узел, за который будете играть:</p>
+
+  <table border="1" cellpadding="4" cellspacing="0">
+    <tr><th>ID</th><th>Имя</th><th>Государство</th><th>Население</th><th></th></tr>
+    {% for n in nodes %}
+    <tr>
+      <td>{{ n.id }}</td>
+      <td>{{ n.name }}</td>
+      <td>{{ n.state_id if n.state_id is not none else "нейтральный" }}</td>
+      <td>{{ n.population }}</td>
+      <td>
+        <form method="post" action="/new-game" style="margin:0">
+          <input type="hidden" name="seed" value="{{ seed }}">
+          <input type="hidden" name="node_id" value="{{ n.id }}">
+          <button type="submit">Играть</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+</body>
+</html>

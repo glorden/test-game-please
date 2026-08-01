@@ -1,26 +1,65 @@
-from flask import Flask, jsonify
+import threading
 
+from flask import Flask, jsonify, redirect, render_template, request, url_for
+
+from sim.generate import SimParams, generate_world
 from web.session import GameSession
 
 _session: GameSession | None = None
+_session_lock = threading.Lock()
 
 
-def set_session(session: GameSession) -> None:
+def get_session() -> GameSession | None:
+    with _session_lock:
+        return _session
+
+
+def replace_session(new_session: GameSession) -> None:
     global _session
-    _session = session
-
-
-def get_session() -> GameSession:
-    if _session is None:
-        raise RuntimeError("no active GameSession - call set_session() first")
-    return _session
+    with _session_lock:
+        old, _session = _session, new_session
+    if old is not None:
+        old.stop()
+    new_session.start()
 
 
 def create_app() -> Flask:
     app = Flask(__name__)
 
+    @app.get("/")
+    def index():
+        seed = request.args.get("seed", default=1, type=int)
+        world = generate_world(SimParams(seed=seed))
+        nodes = [
+            {"id": n.id, "name": n.name, "state_id": n.state_id, "population": n.population}
+            for n in sorted(world.nodes.values(), key=lambda n: n.id)
+        ]
+        return render_template("index.html", seed=seed, nodes=nodes)
+
+    @app.post("/new-game")
+    def new_game():
+        seed = request.form.get("seed", type=int)
+        node_id = request.form.get("node_id", type=int)
+        if seed is None or node_id is None:
+            return jsonify(error="seed and node_id are required"), 400
+        candidate = GameSession(seed=seed, node_id=node_id)
+        if node_id not in candidate.world.nodes:
+            return jsonify(error="unknown node_id for this seed"), 400
+        replace_session(candidate)
+        return redirect(url_for("game"))
+
+    @app.get("/game")
+    def game():
+        session = get_session()
+        if session is None:
+            return redirect(url_for("index"))
+        return render_template("game.html", state=session.snapshot_for_api())
+
     @app.get("/api/state")
     def api_state():
-        return jsonify(get_session().snapshot_for_api())
+        session = get_session()
+        if session is None:
+            return jsonify(error="no active game"), 404
+        return jsonify(session.snapshot_for_api())
 
     return app

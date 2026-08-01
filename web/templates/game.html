@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>world-sim — игра</title>
+</head>
+<body>
+  <h1>Узел {{ state.player_node.id }} ({{ state.player_node.name }})</h1>
+  <p>Такт: {{ state.tick }} | Счёт: {{ state.score }} | Streak: {{ state.streak }}</p>
+  <p>Полный дашборд появится на M9. Текущее состояние: <a href="/api/state">/api/state</a></p>
+</body>
+</html>
