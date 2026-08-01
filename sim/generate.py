@@ -1,4 +1,5 @@
 import random
+from collections import deque
 from dataclasses import dataclass
 
 from sim.front import compute_distance_to_front, compute_front_edges
@@ -61,7 +62,7 @@ def generate_world(params: SimParams) -> World:
     nodes, node_tiers = _generate_nodes(params, rng)
     nodes_by_id = {n.id: n for n in nodes}
     edges = _generate_edges(params, rng, nodes_by_id, node_tiers)
-    states = _assign_states(params, rng, nodes)
+    states = _assign_states(params, rng, nodes, edges)
 
     _set_cross_border(edges, nodes_by_id)
 
@@ -201,22 +202,87 @@ def _generate_edges(
     return edges
 
 
-def _assign_states(params: SimParams, rng: random.Random, nodes: list[Node]) -> list[State]:
-    shuffled_ids = [n.id for n in nodes]
-    rng.shuffle(shuffled_ids)
+def _bfs_distances(adjacency: dict[int, list[int]], sources: list[int]) -> dict[int, int]:
+    dist = {s: 0 for s in sources}
+    queue = deque(sources)
+    while queue:
+        node_id = queue.popleft()
+        for neighbor in adjacency[node_id]:
+            if neighbor not in dist:
+                dist[neighbor] = dist[node_id] + 1
+                queue.append(neighbor)
+    return dist
+
+
+def _assign_states(
+    params: SimParams, rng: random.Random, nodes: list[Node], edges: list[Edge]
+) -> list[State]:
+    # M4 follow-up: states are grown as graph-contiguous regions (not a
+    # random shuffle+chunk) so the border between them is an actual line,
+    # not a checkerboard scattered across the whole map - see HYPOTHESES.md's
+    # M4 finding on distance_to_front never exceeding 2 hops under the old
+    # (spatially unaware) assignment.
+    adjacency: dict[int, list[int]] = {n.id: [] for n in nodes}
+    for edge in edges:
+        adjacency[edge.a].append(edge.b)
+        adjacency[edge.b].append(edge.a)
+
+    available = {n.id for n in nodes}
+
+    # Seeds are chosen as far apart (in hops) as possible, then all regions
+    # grow one node per round in lockstep - not one state greedily finishing
+    # first - so they expand into contested territory evenly instead of the
+    # first state claiming the best-connected core and leaving the rest
+    # fragmented leftovers for the next one.
+    starts: list[int] = [rng.choice(sorted(available))]
+    for _ in range(len(params.state_names) - 1):
+        dist_from_starts = _bfs_distances(adjacency, starts)
+        remaining = sorted(nid for nid in available if nid not in starts)
+        farthest = max(dist_from_starts.get(nid, -1) for nid in remaining)
+        candidates = [nid for nid in remaining if dist_from_starts.get(nid, -1) == farthest]
+        starts.append(rng.choice(candidates))
+
+    regions: dict[int, list[int]] = {i: [start] for i, start in enumerate(starts)}
+    boundaries: dict[int, set[int]] = {i: set() for i in range(len(starts))}
+    for i, start in enumerate(starts):
+        available.discard(start)
+        boundaries[i] = {n for n in adjacency[start] if n in available}
+
+    target = params.nodes_per_state
+    while available and any(len(regions[i]) < target for i in regions):
+        for i in range(len(starts)):
+            if len(regions[i]) >= target or not available:
+                continue
+            boundary = boundaries[i] & available
+            if boundary:
+                next_node = rng.choice(sorted(boundary))
+            else:
+                # Boundary exhausted (hemmed in by the other state) - jump to
+                # the closest still-available node by hop count from the
+                # whole region, rather than a uniformly random one, so the
+                # region stays as compact as the graph allows instead of
+                # scattering. Its own neighbors then rejoin the boundary next
+                # round, which tends to reconnect the region from there.
+                region_dist = _bfs_distances(adjacency, regions[i])
+                next_node = min(
+                    available, key=lambda nid: (region_dist.get(nid, float("inf")), nid)
+                )
+            regions[i].append(next_node)
+            available.discard(next_node)
+            for b in boundaries.values():
+                b.discard(next_node)
+            boundaries[i].update(n for n in adjacency[next_node] if n in available)
 
     states = []
-    idx = 0
     for state_id, name in enumerate(params.state_names):
-        chunk = shuffled_ids[idx : idx + params.nodes_per_state]
-        idx += params.nodes_per_state
-        states.append(State(id=state_id, name=name, capital_node=chunk[0], node_ids=chunk))
+        region = regions[state_id]
+        states.append(State(id=state_id, name=name, capital_node=region[0], node_ids=region))
 
     nodes_by_id = {n.id: n for n in nodes}
     for state in states:
         for node_id in state.node_ids:
             nodes_by_id[node_id].state_id = state.id
-    # remaining shuffled_ids[idx:] stay state_id=None (neutral)
+    # remaining `available` nodes stay state_id=None (neutral)
     return states
 
 
