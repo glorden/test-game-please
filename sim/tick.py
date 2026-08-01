@@ -22,13 +22,16 @@ def advance_tick(world: World, policy: PlayerPolicy | None = None) -> dict:
     world.tick += 1
     advance_cargo(world)
 
-    unmet = run_production(world, policy)
+    unmet, fuel_spent_production = run_production(world, policy)
     for key, amount in run_consumption(world).items():
         unmet[key] = unmet.get(key, 0.0) + amount
 
     shortages, surpluses = assess(world, unmet)
     dispatches = dispatch_logistics(world, shortages, surpluses, unmet, policy)
-    return record_metrics(world, shortages, surpluses, unmet, dispatches)
+    fuel_spent_transport = sum(d["transport_cost"] for d in dispatches)
+    return record_metrics(
+        world, shortages, surpluses, unmet, dispatches, fuel_spent_production, fuel_spent_transport
+    )
 
 
 def advance_cargo(world: World) -> None:
@@ -50,8 +53,9 @@ def advance_cargo(world: World) -> None:
 
 def run_production(
     world: World, policy: PlayerPolicy | None = None
-) -> dict[tuple[int, str], float]:
+) -> tuple[dict[tuple[int, str], float], float]:
     unmet: dict[tuple[int, str], float] = {}
+    fuel_spent = 0.0
 
     for node in world.nodes.values():
         ent_ids = node.enterprise_ids
@@ -69,6 +73,7 @@ def run_production(
                 continue  # can't even afford upkeep - idle this tick
 
             node.storage[FUEL] -= ENTERPRISE_FUEL_UPKEEP
+            fuel_spent += ENTERPRISE_FUEL_UPKEEP
 
             scale = 1.0
             for good, ratio in recipe["inputs"].items():
@@ -81,6 +86,8 @@ def run_production(
                 required_at_full = ratio * ent.capacity
                 required_at_scale = required_at_full * scale
                 node.storage[good] -= required_at_scale
+                if good == FUEL:
+                    fuel_spent += required_at_scale
                 shortfall = required_at_full - required_at_scale
                 if shortfall > EPS:
                     key = (node.id, good)
@@ -92,7 +99,7 @@ def run_production(
                 node.storage_cap, node.storage[output_good] + produced
             )
 
-    return unmet
+    return unmet, fuel_spent
 
 
 def run_consumption(world: World) -> dict[tuple[int, str], float]:
@@ -138,6 +145,8 @@ def record_metrics(
     surpluses: set[tuple[int, str]],
     unmet: dict[tuple[int, str], float],
     dispatches: list[dict],
+    fuel_spent_production: float,
+    fuel_spent_transport: float,
 ) -> dict:
     storage_totals = {good: 0.0 for good in GOODS}
     storage_by_state = {state_id: {good: 0.0 for good in GOODS} for state_id in world.states}
@@ -162,4 +171,6 @@ def record_metrics(
         "cargo_in_transit": len(world.cargo),
         "near_full_count": near_full_count,
         "dispatches": dispatches,
+        "fuel_spent_production": fuel_spent_production,
+        "fuel_spent_transport": fuel_spent_transport,
     }

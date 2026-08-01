@@ -110,6 +110,7 @@ def dispatch_logistics(
                 # storage can never actually cross the surplus threshold from a
                 # single shipment - "used most of the buffer" is the real signal.)
                 "donor_exportable_before": exportable,
+                "transport_cost": transport_cost,
             }
         )
 

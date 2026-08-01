@@ -38,6 +38,8 @@ def build_report(world: World, history: list[dict], params) -> dict:
         "cascade_events_detail": cascade_events,
         "episode_histogram": _episode_histogram(episodes),
         "edge_utilization": _compute_edge_utilization(history, world.edges),
+        "edge_load_stats": _compute_edge_load_stats(history, world.edges),
+        "fuel_transport_share": _compute_fuel_transport_share(history),
         "episodes": episodes,
     }
 
@@ -160,6 +162,60 @@ def _compute_edge_utilization(history: list[dict], edges: dict[int, object]) -> 
     return utilization
 
 
+def _compute_edge_load_stats(history: list[dict], edges: dict[int, object]) -> dict:
+    """M0 diagnostic: per-tick (not run-averaged) edge utilization - answers
+    whether the capacity limit actually constrains logistics or is decorative."""
+    per_edge_load: dict[int, list[float]] = {edge_id: [] for edge_id in edges}
+    for snap in history:
+        tick_load = {edge_id: 0.0 for edge_id in edges}
+        for dispatch in snap["dispatches"]:
+            for edge_id in dispatch["edge_path"]:
+                tick_load[edge_id] += dispatch["qty"]
+        for edge_id, load in tick_load.items():
+            per_edge_load[edge_id].append(load)
+
+    per_edge_stats = {}
+    max_utilization_overall = 0.0
+    near_full_cells = 0
+    total_cells = 0
+    sum_of_avgs = 0.0
+
+    for edge_id, edge in edges.items():
+        loads = per_edge_load[edge_id]
+        cap = edge.capacity
+        fractions = [load / cap for load in loads] if cap > EPS else [0.0] * len(loads)
+        avg = sum(fractions) / len(fractions) if fractions else 0.0
+        mx = max(fractions) if fractions else 0.0
+        per_edge_stats[edge_id] = {"avg_utilization": avg, "max_utilization": mx}
+        sum_of_avgs += avg
+        max_utilization_overall = max(max_utilization_overall, mx)
+        for f in fractions:
+            total_cells += 1
+            if f >= 0.95:
+                near_full_cells += 1
+
+    return {
+        "per_edge": per_edge_stats,
+        "mean_avg_utilization": sum_of_avgs / len(edges) if edges else 0.0,
+        "max_utilization_overall": max_utilization_overall,
+        "near_full_tick_fraction": near_full_cells / total_cells if total_cells else 0.0,
+    }
+
+
+def _compute_fuel_transport_share(history: list[dict]) -> dict:
+    """M0 diagnostic: what share of total fuel expenditure goes to transport vs
+    production/upkeep - answers whether transport cost influences anything or
+    is noise (money/pricing questions are out of scope, this is purely physical)."""
+    transport = sum(snap.get("fuel_spent_transport", 0.0) for snap in history)
+    production = sum(snap.get("fuel_spent_production", 0.0) for snap in history)
+    total = transport + production
+    return {
+        "fuel_spent_transport": transport,
+        "fuel_spent_production": production,
+        "transport_share": transport / total if total > EPS else 0.0,
+    }
+
+
 def print_verdict(report: dict) -> None:
     h1, h2, h3 = report["h1"], report["h2"], report["h3"]
     line = "=" * 60
@@ -179,6 +235,18 @@ def print_verdict(report: dict) -> None:
     print(
         f"H3 (cascades):           {'PASS' if h3['passed'] else 'FAIL'}  "
         f"cascade_events={h3['cascade_events']}"
+    )
+    print(line)
+    els = report["edge_load_stats"]
+    fts = report["fuel_transport_share"]
+    print(
+        f"M0 edge load:  mean_avg={els['mean_avg_utilization'] * 100:5.1f}%  "
+        f"max={els['max_utilization_overall'] * 100:5.1f}%  "
+        f"near_full_cells={els['near_full_tick_fraction'] * 100:5.1f}%"
+    )
+    print(
+        f"M0 fuel share: transport={fts['transport_share'] * 100:5.1f}%  "
+        f"(transport={fts['fuel_spent_transport']:.1f}, production={fts['fuel_spent_production']:.1f})"
     )
     print(line)
 
