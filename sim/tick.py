@@ -1,3 +1,4 @@
+from sim.front import apply_front_effects
 from sim.goods import (
     ENTERPRISE_FUEL_UPKEEP,
     FOOD,
@@ -22,7 +23,11 @@ def advance_tick(world: World, policy: PlayerPolicy | None = None) -> dict:
     world.tick += 1
     advance_cargo(world)
 
+    front_unmet = apply_front_effects(world)
+
     unmet, fuel_spent_production = run_production(world, policy)
+    for key, amount in front_unmet.items():
+        unmet[key] = unmet.get(key, 0.0) + amount
     for key, amount in run_consumption(world).items():
         unmet[key] = unmet.get(key, 0.0) + amount
 

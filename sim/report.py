@@ -149,6 +149,12 @@ def _compute_cascade_events(history: list[dict], window: int = H3_CASCADE_WINDOW
 
 
 def _compute_edge_utilization(history: list[dict], edges: dict[int, object]) -> dict[int, float]:
+    # Denominator is base_capacity, not current_capacity: M4 varies
+    # current_capacity tick to tick (front proximity/breaks), and only the
+    # final tick's value is available here (world.edges reflects run end) -
+    # dividing by that would silently compare shipments from earlier, higher-
+    # capacity ticks against a possibly-broken final value, producing bogus
+    # >100% utilization. base_capacity is the stable, always-valid reference.
     shipped = {edge_id: 0.0 for edge_id in edges}
     for snap in history:
         for dispatch in snap["dispatches"]:
@@ -158,7 +164,7 @@ def _compute_edge_utilization(history: list[dict], edges: dict[int, object]) -> 
     n_ticks = len(history)
     utilization = {}
     for edge_id, edge in edges.items():
-        denom = edge.current_capacity * n_ticks
+        denom = edge.base_capacity * n_ticks
         utilization[edge_id] = shipped[edge_id] / denom if denom > EPS else 0.0
     return utilization
 
@@ -183,7 +189,7 @@ def _compute_edge_load_stats(history: list[dict], edges: dict[int, object]) -> d
 
     for edge_id, edge in edges.items():
         loads = per_edge_load[edge_id]
-        cap = edge.current_capacity
+        cap = edge.base_capacity
         fractions = [load / cap for load in loads] if cap > EPS else [0.0] * len(loads)
         avg = sum(fractions) / len(fractions) if fractions else 0.0
         mx = max(fractions) if fractions else 0.0

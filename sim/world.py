@@ -18,6 +18,7 @@ class Node:
     storage: dict[str, float]  # good -> qty
     storage_cap: float
     enterprise_ids: list[int]
+    distance_to_front: int = -1  # hops to nearest front edge; -1 = unset/unreachable
 
 
 @dataclass
@@ -26,9 +27,10 @@ class Edge:
     a: int
     b: int
     base_capacity: float  # units/tick, as designed at generation time
-    current_capacity: float  # units/tick, actually available this tick (M4 will vary this)
+    current_capacity: float  # units/tick, actually available this tick
     transit_time: int  # ticks
     cross_border: bool
+    broken_ticks_remaining: int = 0  # M4: >0 while a front-proximity break is in effect
 
 
 @dataclass
@@ -53,9 +55,11 @@ class State:
 @dataclass
 class World:
     tick: int
+    seed: int
     nodes: dict[int, Node]
     edges: dict[int, Edge]
     enterprises: dict[int, Enterprise]
     states: dict[int, State]
     cargo: dict[int, Cargo]
     next_cargo_id: int
+    front_edges: list[int]  # M4: edge ids directly separating the two states

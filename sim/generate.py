@@ -1,6 +1,7 @@
 import random
 from dataclasses import dataclass
 
+from sim.front import compute_distance_to_front, compute_front_edges
 from sim.goods import FOOD, FUEL, METAL, RAW, RECIPES
 from sim.world import Edge, Enterprise, Node, State, World
 
@@ -64,16 +65,24 @@ def generate_world(params: SimParams) -> World:
 
     _set_cross_border(edges, nodes_by_id)
 
+    edges_by_id = {e.id: e for e in edges}
+    front_edges = compute_front_edges(edges_by_id, nodes_by_id)
+    distance_to_front = compute_distance_to_front(edges_by_id, list(nodes_by_id.keys()), front_edges)
+    for node in nodes:
+        node.distance_to_front = distance_to_front.get(node.id, -1)
+
     enterprises = _place_enterprises(params, rng, nodes, states, node_tiers)
 
     return World(
         tick=0,
+        seed=params.seed,
         nodes=nodes_by_id,
-        edges={e.id: e for e in edges},
+        edges=edges_by_id,
         enterprises={e.id: e for e in enterprises},
         states={s.id: s for s in states},
         cargo={},
         next_cargo_id=0,
+        front_edges=front_edges,
     )
 
 
