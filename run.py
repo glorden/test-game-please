@@ -1,4 +1,5 @@
 import argparse
+import subprocess
 import sys
 from pathlib import Path
 
@@ -36,18 +37,36 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--self-test",
         action="store_true",
-        help="run the same seed twice in-process and compare results (determinism check)",
+        help="run the same seed in two independent processes and compare results "
+        "(determinism check - catches hash-seed-dependent bugs an in-process rerun can't)",
     )
+    parser.add_argument("--self-test-emit", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     params = SimParams(seed=args.seed, ticks=args.ticks)
 
+    if args.self_test_emit:
+        world, history = run_once(params, quiet=True)
+        run_report = report.build_report(world, history, params)
+        print(report.fingerprint(history, run_report))
+        return 0
+
     if args.self_test:
-        _, history_a = run_once(params, quiet=True)
-        _, history_b = run_once(params, quiet=True)
-        match = history_a == history_b
-        print(f"SELF-TEST (seed={args.seed}, ticks={args.ticks}): {'OK' if match else 'MISMATCH'}")
-        return 0 if match else 1
+        cmd = [
+            sys.executable, __file__,
+            "--seed", str(args.seed), "--ticks", str(args.ticks), "--self-test-emit",
+        ]
+        proc_a = subprocess.run(cmd, capture_output=True, text=True)
+        proc_b = subprocess.run(cmd, capture_output=True, text=True)
+        fp_a, fp_b = proc_a.stdout.strip(), proc_b.stdout.strip()
+        ok = proc_a.returncode == 0 and proc_b.returncode == 0 and fp_a == fp_b and bool(fp_a)
+        print(f"SELF-TEST (seed={args.seed}, ticks={args.ticks}, cross-process): {'OK' if ok else 'MISMATCH'}")
+        if not ok:
+            print(f"  process A: rc={proc_a.returncode} fingerprint={fp_a!r}")
+            print(f"  process B: rc={proc_b.returncode} fingerprint={fp_b!r}")
+            if proc_a.stderr:
+                print(f"  process A stderr: {proc_a.stderr[-500:]}")
+        return 0 if ok else 1
 
     world, history = run_once(params, quiet=args.quiet)
 

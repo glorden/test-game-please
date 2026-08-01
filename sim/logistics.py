@@ -23,7 +23,13 @@ def dispatch_logistics(
     for node_id, good in surpluses:
         surplus_by_good.setdefault(good, []).append(node_id)
 
-    ordered_shortages = sorted(shortages, key=lambda key: (-unmet.get(key, 0.0), key[0]))
+    # key[1] (good) as a final tiebreaker matters: two different goods at the same
+    # node can land on the exact same unmet magnitude, and without a full tiebreak
+    # the leftover ordering would fall back to `shortages` set-iteration order,
+    # which is not stable across processes (str hashing is randomized per run).
+    ordered_shortages = sorted(
+        shortages, key=lambda key: (-unmet.get(key, 0.0), key[0], key[1])
+    )
 
     for node_id, good in ordered_shortages:
         magnitude = unmet.get((node_id, good), 0.0)

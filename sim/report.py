@@ -1,4 +1,5 @@
 import dataclasses
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -10,7 +11,7 @@ EPS = 1e-9
 H1_MIN_EPISODE_LENGTH = 5
 H2_FREEZE_WINDOW = 50
 H2_FREEZE_NEAR_FULL_FRACTION = 0.95
-H3_CASCADE_WINDOW = 15
+H3_CASCADE_WINDOW = 30
 H3_MIN_CASCADE_EVENTS = 3
 H3_DRAWDOWN_FRACTION = 0.5  # dispatch must use >= this share of donor's exportable buffer
 
@@ -195,12 +196,34 @@ def dump_json(world: World, history: list[dict], params, report: dict, path) -> 
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def fingerprint(history: list[dict], report: dict) -> str:
+    """Deterministic hash of a run's full history + verdict, for cross-process
+    self-test comparison. Cross-process (not just cross-call) matters because
+    Python's string hashing is randomized per-process by default, which can
+    leak into set-iteration-order-dependent bugs that an in-process rerun
+    would never surface (see logistics.py's ordered_shortages tiebreak)."""
+    report_for_hash = {
+        k: v for k, v in report.items() if k not in ("generated_at", "generated_at_compact")
+    }
+    payload = {
+        "history": [_snapshot_to_jsonable(snap) for snap in history],
+        "report": _report_to_jsonable(report_for_hash),
+    }
+    blob = json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
 def _snapshot_to_jsonable(snap: dict) -> dict:
+    # shortages/surpluses are sets, unmet is a dict keyed by (node_id, good) tuples -
+    # none of those have a canonical iteration order in Python (str hashing is
+    # randomized per-process), so every conversion here sorts explicitly. Without
+    # this, two fully-deterministic runs could still serialize to different JSON
+    # byte content, and a fingerprint hash over that content would falsely differ.
     out = dict(snap)
-    out["shortages"] = [[node_id, good] for node_id, good in snap["shortages"]]
-    out["surpluses"] = [[node_id, good] for node_id, good in snap["surpluses"]]
+    out["shortages"] = [[node_id, good] for node_id, good in sorted(snap["shortages"])]
+    out["surpluses"] = [[node_id, good] for node_id, good in sorted(snap["surpluses"])]
     out["unmet"] = [
-        [node_id, good, amount] for (node_id, good), amount in snap["unmet"].items()
+        [node_id, good, amount] for (node_id, good), amount in sorted(snap["unmet"].items())
     ]
     return out
 
@@ -209,6 +232,6 @@ def _report_to_jsonable(report: dict) -> dict:
     out = dict(report)
     out["episodes"] = [
         {"node": node_id, "good": good, "lengths": lengths}
-        for (node_id, good), lengths in report["episodes"].items()
+        for (node_id, good), lengths in sorted(report["episodes"].items())
     ]
     return out

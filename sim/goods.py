@@ -11,4 +11,4 @@ ENTERPRISE_FUEL_UPKEEP = 1.0  # fuel/tick, any kind, deducted before recipe inpu
 FOOD_PER_CAPITA = 0.02  # food/tick per resident
 STATE_METAL_UPKEEP = 40.0  # metal/tick per capital
 TRANSPORT_FUEL_PER_UNIT_TICK = 0.05  # fuel per (unit shipped x transit_time)
-SURPLUS_THRESHOLD_FRACTION = 0.5  # exportable surplus = storage > 50% of cap
+SURPLUS_THRESHOLD_FRACTION = 0.35  # exportable surplus = storage > 35% of cap
