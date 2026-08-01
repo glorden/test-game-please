@@ -37,6 +37,12 @@ class SimParams:
     n_enterprises_per_kind: int = 11
     storage_cap: float = 1000.0
     initial_stock_fraction: float = 0.2
+    # M1 mitigation: small nodes host mine/farm but no local fuel production
+    # (refinery is large/medium-only), so they start with a bigger fuel
+    # reserve than the flat 20% - otherwise mines idle from unpaid upkeep
+    # (mine has no recipe inputs at all) before the trade network can supply
+    # them, stalling the whole raw->fuel chain at the source. See HYPOTHESES.md.
+    small_tier_initial_fuel_fraction: float = 0.6
     population_tiers: tuple[tuple[str, float, tuple[int, int]], ...] = POPULATION_TIERS
     hub_tier: str = "large"  # M2: which population_tiers name gets duplicate hub-to-hub edges
     # M2: edge capacity = edge_capacity_min + edge_capacity_per_capita * avg(endpoint
@@ -86,6 +92,8 @@ def _generate_nodes(params: SimParams, rng: random.Random) -> tuple[list[Node], 
             good: params.storage_cap * params.initial_stock_fraction
             for good in (RAW, FUEL, METAL, FOOD)
         }
+        if tier == "small":
+            storage[FUEL] = params.storage_cap * params.small_tier_initial_fuel_fraction
         nodes.append(
             Node(
                 id=i,
