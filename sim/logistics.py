@@ -1,6 +1,7 @@
 import heapq
 
 from sim.goods import FUEL, SURPLUS_THRESHOLD_FRACTION, TRANSPORT_FUEL_PER_UNIT_TICK
+from sim.policy import PlayerPolicy
 from sim.world import Cargo, World
 
 EPS = 1e-9
@@ -11,6 +12,7 @@ def dispatch_logistics(
     shortages: set[tuple[int, str]],
     surpluses: set[tuple[int, str]],
     unmet: dict[tuple[int, str], float],
+    policy: PlayerPolicy | None = None,
 ) -> list[dict]:
     dispatches: list[dict] = []
     if not shortages or not surpluses:
@@ -21,14 +23,21 @@ def dispatch_logistics(
 
     surplus_by_good: dict[str, list[int]] = {}
     for node_id, good in surpluses:
+        if policy is not None and node_id == policy.node_id and good in policy.hoard:
+            continue  # player is withholding this good from automatic export
         surplus_by_good.setdefault(good, []).append(node_id)
+
+    def _rushed(key: tuple[int, str]) -> bool:
+        return policy is not None and key[0] == policy.node_id and key[1] in policy.rush
 
     # key[1] (good) as a final tiebreaker matters: two different goods at the same
     # node can land on the exact same unmet magnitude, and without a full tiebreak
     # the leftover ordering would fall back to `shortages` set-iteration order,
     # which is not stable across processes (str hashing is randomized per run).
+    # `not _rushed(key)` is a constant (True) for every item when policy is None,
+    # so the sort degenerates exactly to the old 3-tuple key in that case.
     ordered_shortages = sorted(
-        shortages, key=lambda key: (-unmet.get(key, 0.0), key[0], key[1])
+        shortages, key=lambda key: (not _rushed(key), -unmet.get(key, 0.0), key[0], key[1])
     )
 
     for node_id, good in ordered_shortages:

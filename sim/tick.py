@@ -10,6 +10,7 @@ from sim.goods import (
     SURPLUS_THRESHOLD_FRACTION,
 )
 from sim.logistics import dispatch_logistics
+from sim.policy import PlayerPolicy, ordered_enterprise_ids
 from sim.world import World
 
 GOODS = (RAW, FUEL, METAL, FOOD)
@@ -17,16 +18,16 @@ EPS = 1e-9
 NEAR_FULL_FRACTION = 0.95
 
 
-def advance_tick(world: World) -> dict:
+def advance_tick(world: World, policy: PlayerPolicy | None = None) -> dict:
     world.tick += 1
     advance_cargo(world)
 
-    unmet = run_production(world)
+    unmet = run_production(world, policy)
     for key, amount in run_consumption(world).items():
         unmet[key] = unmet.get(key, 0.0) + amount
 
     shortages, surpluses = assess(world, unmet)
-    dispatches = dispatch_logistics(world, shortages, surpluses, unmet)
+    dispatches = dispatch_logistics(world, shortages, surpluses, unmet, policy)
     return record_metrics(world, shortages, surpluses, unmet, dispatches)
 
 
@@ -47,11 +48,17 @@ def advance_cargo(world: World) -> None:
         # Should be rare if logistics checked headroom before dispatch.
 
 
-def run_production(world: World) -> dict[tuple[int, str], float]:
+def run_production(
+    world: World, policy: PlayerPolicy | None = None
+) -> dict[tuple[int, str], float]:
     unmet: dict[tuple[int, str], float] = {}
 
     for node in world.nodes.values():
-        for ent_id in node.enterprise_ids:
+        ent_ids = node.enterprise_ids
+        if policy is not None and policy.node_id == node.id and policy.enterprise_priority:
+            ent_ids = ordered_enterprise_ids(node.enterprise_ids, policy.enterprise_priority)
+
+        for ent_id in ent_ids:
             ent = world.enterprises[ent_id]
             recipe = RECIPES[ent.kind]
 
