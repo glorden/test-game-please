@@ -6,6 +6,25 @@ from sim.world import Edge, Enterprise, Node, State, World
 
 ENTERPRISE_KINDS = ["mine", "refinery", "metallurgy", "farm"]
 
+# M1: (tier_name, selection_weight, population_range) - order-of-magnitude spread
+# (large ~20x small), not a percent-level variation, so raw materials end up
+# physically apart from the industry that needs them (see KIND_TIERS below).
+POPULATION_TIERS = (
+    ("large", 0.15, (12_000, 30_000)),
+    ("medium", 0.30, (2_500, 6_000)),
+    ("small", 0.55, (300, 1_200)),
+)
+
+# M1: mine/farm (raw extraction) only on small nodes, refinery/metallurgy
+# (processing) only on large/medium - a node can never host both sides, so no
+# node can be self-sufficient across the full raw->fuel/metal chain.
+KIND_TIERS = {
+    "mine": ("small",),
+    "farm": ("small",),
+    "refinery": ("large", "medium"),
+    "metallurgy": ("large", "medium"),
+}
+
 
 @dataclass
 class SimParams:
@@ -18,7 +37,7 @@ class SimParams:
     n_enterprises_per_kind: int = 11
     storage_cap: float = 1000.0
     initial_stock_fraction: float = 0.2
-    population_range: tuple[int, int] = (500, 5000)
+    population_tiers: tuple[tuple[str, float, tuple[int, int]], ...] = POPULATION_TIERS
     edge_capacity_range: tuple[float, float] = (20.0, 60.0)
     edge_transit_time_range: tuple[int, int] = (1, 4)
     state_names: tuple[str, str] = ("State A", "State B")
@@ -27,14 +46,14 @@ class SimParams:
 def generate_world(params: SimParams) -> World:
     rng = random.Random(params.seed)
 
-    nodes = _generate_nodes(params, rng)
+    nodes, node_tiers = _generate_nodes(params, rng)
     edges = _generate_edges(params, rng)
     states = _assign_states(params, rng, nodes)
 
     nodes_by_id = {n.id: n for n in nodes}
     _set_cross_border(edges, nodes_by_id)
 
-    enterprises = _place_enterprises(params, rng, nodes, states)
+    enterprises = _place_enterprises(params, rng, nodes, states, node_tiers)
 
     return World(
         tick=0,
@@ -47,10 +66,17 @@ def generate_world(params: SimParams) -> World:
     )
 
 
-def _generate_nodes(params: SimParams, rng: random.Random) -> list[Node]:
+def _generate_nodes(params: SimParams, rng: random.Random) -> tuple[list[Node], dict[int, str]]:
+    tier_names = [name for name, _, _ in params.population_tiers]
+    tier_weights = [weight for _, weight, _ in params.population_tiers]
+    tier_ranges = {name: pop_range for name, _, pop_range in params.population_tiers}
+
     nodes = []
+    node_tiers: dict[int, str] = {}
     for i in range(params.n_nodes):
-        population = rng.randint(*params.population_range)
+        tier = rng.choices(tier_names, weights=tier_weights, k=1)[0]
+        population = rng.randint(*tier_ranges[tier])
+        node_tiers[i] = tier
         storage = {
             good: params.storage_cap * params.initial_stock_fraction
             for good in (RAW, FUEL, METAL, FOOD)
@@ -66,7 +92,7 @@ def _generate_nodes(params: SimParams, rng: random.Random) -> list[Node]:
                 enterprise_ids=[],
             )
         )
-    return nodes
+    return nodes, node_tiers
 
 
 def _spanning_tree_pairs(node_ids: list[int], rng: random.Random) -> list[tuple[int, int]]:
@@ -147,10 +173,22 @@ def _set_cross_border(edges: list[Edge], nodes_by_id: dict[int, Node]) -> None:
 
 
 def _place_enterprises(
-    params: SimParams, rng: random.Random, nodes: list[Node], states: list[State]
+    params: SimParams,
+    rng: random.Random,
+    nodes: list[Node],
+    states: list[State],
+    node_tiers: dict[int, str],
 ) -> list[Enterprise]:
     nodes_by_id = {n.id: n for n in nodes}
     node_ids = [n.id for n in nodes]
+
+    def _eligible(candidates: list[int], kind: str) -> list[int]:
+        allowed_tiers = KIND_TIERS[kind]
+        pool = [nid for nid in candidates if node_tiers[nid] in allowed_tiers]
+        # Falls back to the full candidate list if a state happens to have no
+        # node of the required tier - rare (per-state tier draws are random),
+        # but a kind must never become unplaceable.
+        return pool or candidates
 
     kinds = []
     for kind in ENTERPRISE_KINDS:
@@ -170,12 +208,12 @@ def _place_enterprises(
         next_id += 1
 
     for kind in kinds:
-        _add(kind, rng.choice(node_ids))
+        _add(kind, rng.choice(_eligible(node_ids, kind)))
 
     for state in states:
         present = {e.kind for e in enterprises if e.node_id in state.node_ids}
         for kind in ENTERPRISE_KINDS:
             if kind not in present:
-                _add(kind, rng.choice(state.node_ids))
+                _add(kind, rng.choice(_eligible(state.node_ids, kind)))
 
     return enterprises
