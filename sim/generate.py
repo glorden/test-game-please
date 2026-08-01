@@ -38,7 +38,12 @@ class SimParams:
     storage_cap: float = 1000.0
     initial_stock_fraction: float = 0.2
     population_tiers: tuple[tuple[str, float, tuple[int, int]], ...] = POPULATION_TIERS
-    edge_capacity_range: tuple[float, float] = (20.0, 60.0)
+    hub_tier: str = "large"  # M2: which population_tiers name gets duplicate hub-to-hub edges
+    # M2: edge capacity = edge_capacity_min + edge_capacity_per_capita * avg(endpoint
+    # populations), times a random jitter - roads between big cities are thicker.
+    edge_capacity_min: float = 10.0
+    edge_capacity_per_capita: float = 0.012
+    edge_capacity_jitter: tuple[float, float] = (0.85, 1.15)
     edge_transit_time_range: tuple[int, int] = (1, 4)
     state_names: tuple[str, str] = ("State A", "State B")
 
@@ -47,10 +52,10 @@ def generate_world(params: SimParams) -> World:
     rng = random.Random(params.seed)
 
     nodes, node_tiers = _generate_nodes(params, rng)
-    edges = _generate_edges(params, rng)
+    nodes_by_id = {n.id: n for n in nodes}
+    edges = _generate_edges(params, rng, nodes_by_id, node_tiers)
     states = _assign_states(params, rng, nodes)
 
-    nodes_by_id = {n.id: n for n in nodes}
     _set_cross_border(edges, nodes_by_id)
 
     enterprises = _place_enterprises(params, rng, nodes, states, node_tiers)
@@ -107,17 +112,29 @@ def _spanning_tree_pairs(node_ids: list[int], rng: random.Random) -> list[tuple[
     return pairs
 
 
-def _generate_edge_topology(params: SimParams, rng: random.Random) -> list[tuple[int, int]]:
+def _generate_edge_topology(
+    params: SimParams,
+    rng: random.Random,
+    nodes_by_id: dict[int, Node],
+    node_tiers: dict[int, str],
+) -> list[tuple[int, int]]:
     node_ids = list(range(params.n_nodes))
     tree_pairs = _spanning_tree_pairs(node_ids, rng)
     seen = {frozenset(pair) for pair in tree_pairs}
     edge_pairs = list(tree_pairs)
 
-    all_possible = [(a, b) for a in node_ids for b in node_ids if a < b]
-    rng.shuffle(all_possible)
-    for a, b in all_possible:
-        if len(edge_pairs) >= params.n_edges:
-            break
+    # M2: node degree grows with population - extra edges (beyond the spanning
+    # tree, which only guarantees connectivity) are drawn with probability
+    # weighted by the endpoints' combined population, so large nodes end up
+    # as hubs instead of every node having a uniformly random degree.
+    candidates = [(a, b) for a in node_ids for b in node_ids if a < b]
+    weights = [
+        nodes_by_id[a].population + nodes_by_id[b].population for a, b in candidates
+    ]
+    while len(edge_pairs) < params.n_edges and candidates:
+        idx = rng.choices(range(len(candidates)), weights=weights, k=1)[0]
+        a, b = candidates.pop(idx)
+        weights.pop(idx)
         key = frozenset((a, b))
         if key in seen:
             continue
@@ -128,19 +145,38 @@ def _generate_edge_topology(params: SimParams, rng: random.Random) -> list[tuple
         raise ValueError(
             f"only {len(edge_pairs)} distinct node pairs available, need {params.n_edges}"
         )
+
+    # M2: explicit exception - hubs get a duplicate direct link (trunk +
+    # bypass) for every hub pair the process above already connected. Small
+    # nodes stay on a single edge; that's intentional, not an oversight.
+    hub_ids = [nid for nid, tier in node_tiers.items() if tier == params.hub_tier]
+    for i, a in enumerate(hub_ids):
+        for b in hub_ids[i + 1 :]:
+            if frozenset((a, b)) in seen:
+                edge_pairs.append((a, b))
+
     return edge_pairs
 
 
-def _generate_edges(params: SimParams, rng: random.Random) -> list[Edge]:
-    edge_pairs = _generate_edge_topology(params, rng)
+def _generate_edges(
+    params: SimParams,
+    rng: random.Random,
+    nodes_by_id: dict[int, Node],
+    node_tiers: dict[int, str],
+) -> list[Edge]:
+    edge_pairs = _generate_edge_topology(params, rng, nodes_by_id, node_tiers)
     edges = []
     for i, (a, b) in enumerate(edge_pairs):
+        avg_pop = (nodes_by_id[a].population + nodes_by_id[b].population) / 2
+        base = params.edge_capacity_min + params.edge_capacity_per_capita * avg_pop
+        capacity = base * rng.uniform(*params.edge_capacity_jitter)
         edges.append(
             Edge(
                 id=i,
                 a=a,
                 b=b,
-                capacity=rng.uniform(*params.edge_capacity_range),
+                base_capacity=capacity,
+                current_capacity=capacity,
                 transit_time=rng.randint(*params.edge_transit_time_range),
                 cross_border=False,  # filled in once states are assigned
             )

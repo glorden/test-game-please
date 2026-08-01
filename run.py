@@ -10,7 +10,7 @@ from sim.tick import advance_tick
 
 def run_once(params: SimParams, quiet: bool = False):
     world = generate_world(params)
-    total_capacity = sum(edge.capacity for edge in world.edges.values())
+    total_capacity = sum(edge.current_capacity for edge in world.edges.values())
     history = []
 
     for _ in range(params.ticks):

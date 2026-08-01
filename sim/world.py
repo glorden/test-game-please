@@ -25,7 +25,8 @@ class Edge:
     id: int
     a: int
     b: int
-    capacity: float  # units/tick
+    base_capacity: float  # units/tick, as designed at generation time
+    current_capacity: float  # units/tick, actually available this tick (M4 will vary this)
     transit_time: int  # ticks
     cross_border: bool
 

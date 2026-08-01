@@ -18,7 +18,7 @@ def dispatch_logistics(
     if not shortages or not surpluses:
         return dispatches
 
-    remaining_capacity = {edge_id: edge.capacity for edge_id, edge in world.edges.items()}
+    remaining_capacity = {edge_id: edge.current_capacity for edge_id, edge in world.edges.items()}
     adjacency = _build_adjacency(world)
 
     surplus_by_good: dict[str, list[int]] = {}

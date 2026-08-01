@@ -157,7 +157,7 @@ def _compute_edge_utilization(history: list[dict], edges: dict[int, object]) -> 
     n_ticks = len(history)
     utilization = {}
     for edge_id, edge in edges.items():
-        denom = edge.capacity * n_ticks
+        denom = edge.current_capacity * n_ticks
         utilization[edge_id] = shipped[edge_id] / denom if denom > EPS else 0.0
     return utilization
 
@@ -182,7 +182,7 @@ def _compute_edge_load_stats(history: list[dict], edges: dict[int, object]) -> d
 
     for edge_id, edge in edges.items():
         loads = per_edge_load[edge_id]
-        cap = edge.capacity
+        cap = edge.current_capacity
         fractions = [load / cap for load in loads] if cap > EPS else [0.0] * len(loads)
         avg = sum(fractions) / len(fractions) if fractions else 0.0
         mx = max(fractions) if fractions else 0.0
