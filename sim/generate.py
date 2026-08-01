@@ -1,9 +1,10 @@
+import math
 import random
 from collections import deque
 from dataclasses import dataclass
 
 from sim.front import compute_distance_to_front, compute_front_edges
-from sim.goods import FOOD, FUEL, METAL, RAW, RECIPES
+from sim.goods import FOOD, FOOD_PER_CAPITA, FUEL, METAL, RAW, RECIPES
 from sim.world import Edge, Enterprise, Node, State, World
 
 ENTERPRISE_KINDS = ["mine", "refinery", "metallurgy", "farm"]
@@ -37,6 +38,15 @@ class SimParams:
     nodes_per_state: int = 9
     n_neutral: int = 2
     n_enterprises_per_kind: int = 11
+    # Post-M1 fix: raw/fuel/metal demand scales with enterprise count (fixed
+    # above), but food demand scales with population - and M1 raised the
+    # population ceiling a lot (large tier up to 30,000, was 5,000) without
+    # touching farm count, so total food capacity fell below total demand on
+    # 10/12 seeds (mean ratio 0.74, some as low as 0.38). Farm count is
+    # derived from total world population instead, with the same margin the
+    # other three goods already have from their own fixed counts. See
+    # HYPOTHESES.md's "После Этапа 3" section for the numbers this replaces.
+    food_capacity_margin: float = 1.3
     storage_cap: float = 1000.0
     initial_stock_fraction: float = 0.2
     # M1 mitigation: small nodes host mine/farm but no local fuel production
@@ -315,9 +325,15 @@ def _place_enterprises(
         # but a kind must never become unplaceable.
         return pool or candidates
 
+    total_pop = sum(n.population for n in nodes)
+    food_needed = total_pop * FOOD_PER_CAPITA * params.food_capacity_margin
+    n_farms = max(1, math.ceil(food_needed / RECIPES["farm"]["base_output"]))
+    kind_counts = {kind: params.n_enterprises_per_kind for kind in ENTERPRISE_KINDS}
+    kind_counts["farm"] = n_farms
+
     kinds = []
     for kind in ENTERPRISE_KINDS:
-        kinds.extend([kind] * params.n_enterprises_per_kind)
+        kinds.extend([kind] * kind_counts[kind])
     rng.shuffle(kinds)
 
     enterprises = []
