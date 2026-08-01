@@ -93,4 +93,24 @@ def create_app() -> Flask:
             return jsonify(error=str(exc)), 400
         return jsonify(ok=True)
 
+    @app.post("/api/control/pause")
+    def api_control_pause():
+        data = request.get_json(silent=True) or {}
+        get_session().set_paused(bool(data.get("paused", True)))
+        return jsonify(ok=True)
+
+    @app.post("/api/control/speed")
+    def api_control_speed():
+        data = request.get_json(silent=True) or {}
+        speed = data.get("speed")
+        if speed not in (1, 2, 4):
+            return jsonify(error="speed must be 1, 2, or 4"), 400
+        get_session().set_speed(speed)
+        return jsonify(ok=True)
+
+    @app.post("/api/control/step")
+    def api_control_step():
+        get_session().step()
+        return jsonify(ok=True)
+
     return app
