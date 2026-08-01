@@ -41,9 +41,15 @@ def main(argv=None) -> int:
         "(determinism check - catches hash-seed-dependent bugs an in-process rerun can't)",
     )
     parser.add_argument("--self-test-emit", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--front-movement",
+        action="store_true",
+        help="M6 (flagged experiment): enable front-line movement. Off by default - "
+        "behavior is bit-identical to M5 without this flag.",
+    )
     args = parser.parse_args(argv)
 
-    params = SimParams(seed=args.seed, ticks=args.ticks)
+    params = SimParams(seed=args.seed, ticks=args.ticks, front_movement_enabled=args.front_movement)
 
     if args.self_test_emit:
         world, history = run_once(params, quiet=True)
@@ -56,6 +62,8 @@ def main(argv=None) -> int:
             sys.executable, __file__,
             "--seed", str(args.seed), "--ticks", str(args.ticks), "--self-test-emit",
         ]
+        if args.front_movement:
+            cmd.append("--front-movement")
         proc_a = subprocess.run(cmd, capture_output=True, text=True)
         proc_b = subprocess.run(cmd, capture_output=True, text=True)
         fp_a, fp_b = proc_a.stdout.strip(), proc_b.stdout.strip()

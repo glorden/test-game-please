@@ -63,3 +63,6 @@ class World:
     cargo: dict[int, Cargo]
     next_cargo_id: int
     front_edges: list[int]  # M4: edge ids directly separating the two states
+    nodes_per_state: int = 0  # M6: original allocation per state, for overextension damping
+    front_movement_enabled: bool = False  # M6: flag - off means bit-identical to M4/M5 behavior
+    front_pressure: float = 0.0  # M6: signed inertia accumulator, see sim/front.py

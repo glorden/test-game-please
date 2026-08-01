@@ -1,4 +1,4 @@
-from sim.front import apply_front_effects
+from sim.front import apply_front_effects, update_front_line
 from sim.goods import (
     ENTERPRISE_FUEL_UPKEEP,
     FOOD,
@@ -34,8 +34,21 @@ def advance_tick(world: World, policy: PlayerPolicy | None = None) -> dict:
     shortages, surpluses = assess(world, unmet)
     dispatches = dispatch_logistics(world, shortages, surpluses, unmet, policy)
     fuel_spent_transport = sum(d["transport_cost"] for d in dispatches)
+
+    # M6: geometry used by *this* tick's apply_front_effects/dispatch is the
+    # pre-shift geometry - a shift discovered from this tick's shortages only
+    # takes effect starting next tick. Keeps ordering unambiguous.
+    front_shift = update_front_line(world, shortages)
+
     return record_metrics(
-        world, shortages, surpluses, unmet, dispatches, fuel_spent_production, fuel_spent_transport
+        world,
+        shortages,
+        surpluses,
+        unmet,
+        dispatches,
+        fuel_spent_production,
+        fuel_spent_transport,
+        front_shift,
     )
 
 
@@ -152,6 +165,7 @@ def record_metrics(
     dispatches: list[dict],
     fuel_spent_production: float,
     fuel_spent_transport: float,
+    front_shift: dict | None = None,
 ) -> dict:
     storage_totals = {good: 0.0 for good in GOODS}
     storage_by_state = {state_id: {good: 0.0 for good in GOODS} for state_id in world.states}
@@ -178,4 +192,5 @@ def record_metrics(
         "dispatches": dispatches,
         "fuel_spent_production": fuel_spent_production,
         "fuel_spent_transport": fuel_spent_transport,
+        "front_shift": front_shift,
     }

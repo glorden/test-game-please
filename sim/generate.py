@@ -54,6 +54,9 @@ class SimParams:
     edge_capacity_jitter: tuple[float, float] = (0.85, 1.15)
     edge_transit_time_range: tuple[int, int] = (1, 4)
     state_names: tuple[str, str] = ("State A", "State B")
+    # M6: front-line movement is off by default - with this False, sim/tick.py's
+    # call into update_front_line is a no-op and behavior is bit-identical to M5.
+    front_movement_enabled: bool = False
 
 
 def generate_world(params: SimParams) -> World:
@@ -84,6 +87,9 @@ def generate_world(params: SimParams) -> World:
         cargo={},
         next_cargo_id=0,
         front_edges=front_edges,
+        nodes_per_state=params.nodes_per_state,
+        front_movement_enabled=params.front_movement_enabled,
+        front_pressure=0.0,
     )
 
 

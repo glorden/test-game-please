@@ -41,6 +41,7 @@ def build_report(world: World, history: list[dict], params) -> dict:
         "edge_load_stats": _compute_edge_load_stats(history, world.edges),
         "fuel_transport_share": _compute_fuel_transport_share(history),
         "transport_radius": _compute_transport_radius(history),
+        "front_shift_events": _compute_front_shift_events(history),
         "episodes": episodes,
     }
 
@@ -247,6 +248,13 @@ def _compute_transport_radius(history: list[dict]) -> dict:
     }
 
 
+def _compute_front_shift_events(history: list[dict]) -> list[dict]:
+    """M6 diagnostic: every tick a node changed hands - empty whenever
+    World.front_movement_enabled is False (the default), since front_shift
+    is always None in that case."""
+    return [snap["front_shift"] for snap in history if snap.get("front_shift")]
+
+
 def print_verdict(report: dict) -> None:
     h1, h2, h3 = report["h1"], report["h2"], report["h3"]
     line = "=" * 60
@@ -284,6 +292,12 @@ def print_verdict(report: dict) -> None:
         f"M3 transport radius: avg_ticks_by_qty={tr['avg_transit_ticks_by_qty']:.2f}  "
         f"dispatches={tr['dispatch_count']}"
     )
+    fse = report["front_shift_events"]
+    if fse:
+        by_state: dict[int, int] = {}
+        for ev in fse:
+            by_state[ev["to_state"]] = by_state.get(ev["to_state"], 0) + 1
+        print(f"M6 front shifts: {len(fse)} total  gains_by_state={by_state}")
     print(line)
 
 
