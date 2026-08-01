@@ -11,9 +11,10 @@ def dispatch_logistics(
     shortages: set[tuple[int, str]],
     surpluses: set[tuple[int, str]],
     unmet: dict[tuple[int, str], float],
-) -> None:
+) -> list[dict]:
+    dispatches: list[dict] = []
     if not shortages or not surpluses:
-        return
+        return dispatches
 
     remaining_capacity = {edge_id: edge.capacity for edge_id, edge in world.edges.items()}
     adjacency = _build_adjacency(world)
@@ -80,6 +81,24 @@ def dispatch_logistics(
             edge_path=path,
             ticks_remaining=transit_time,
         )
+        dispatches.append(
+            {
+                "good": good,
+                "qty": qty,
+                "origin": donor_id,
+                "destination": node_id,
+                "edge_path": list(path),
+                "transit_time": transit_time,
+                # used by H3's cascade heuristic: how much of the donor's
+                # pre-dispatch exportable buffer did this one shipment use up?
+                # (qty is capped at `exportable`, so the donor's post-dispatch
+                # storage can never actually cross the surplus threshold from a
+                # single shipment - "used most of the buffer" is the real signal.)
+                "donor_exportable_before": exportable,
+            }
+        )
+
+    return dispatches
 
 
 def _build_adjacency(world: World) -> dict[int, list[tuple[int, int]]]:

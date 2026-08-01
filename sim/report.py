@@ -1,0 +1,214 @@
+import dataclasses
+import json
+import time
+from pathlib import Path
+
+from sim.world import World
+
+EPS = 1e-9
+
+H1_MIN_EPISODE_LENGTH = 5
+H2_FREEZE_WINDOW = 50
+H2_FREEZE_NEAR_FULL_FRACTION = 0.95
+H3_CASCADE_WINDOW = 15
+H3_MIN_CASCADE_EVENTS = 3
+H3_DRAWDOWN_FRACTION = 0.5  # dispatch must use >= this share of donor's exportable buffer
+
+
+def build_report(world: World, history: list[dict], params) -> dict:
+    episodes = _compute_episodes(history)
+    h1 = _check_h1(episodes)
+    h2 = _check_h2(world, history)
+    cascade_events = _compute_cascade_events(history)
+    h3 = {
+        "passed": len(cascade_events) >= H3_MIN_CASCADE_EVENTS,
+        "cascade_events": len(cascade_events),
+    }
+
+    now = time.localtime()
+    return {
+        "seed": params.seed,
+        "ticks": params.ticks,
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S", now),
+        "generated_at_compact": time.strftime("%Y%m%d-%H%M%S", now),
+        "h1": h1,
+        "h2": h2,
+        "h3": h3,
+        "cascade_events_detail": cascade_events,
+        "episode_histogram": _episode_histogram(episodes),
+        "edge_utilization": _compute_edge_utilization(history, world.edges),
+        "episodes": episodes,
+    }
+
+
+def _compute_episodes(history: list[dict]) -> dict[tuple[int, str], list[int]]:
+    """(node_id, good) -> list of consecutive-tick shortage-episode lengths."""
+    episodes: dict[tuple[int, str], list[int]] = {}
+    open_since: dict[tuple[int, str], int] = {}
+
+    last_tick = 0
+    for snap in history:
+        tick = snap["tick"]
+        last_tick = tick
+        active = snap["shortages"]
+        for key in list(open_since):
+            if key not in active:
+                start = open_since.pop(key)
+                episodes.setdefault(key, []).append(tick - start)
+        for key in active:
+            if key not in open_since:
+                open_since[key] = tick
+
+    end_tick = last_tick + 1
+    for key, start in open_since.items():
+        episodes.setdefault(key, []).append(end_tick - start)
+
+    return episodes
+
+
+def _episode_histogram(episodes: dict[tuple[int, str], list[int]]) -> dict[int, int]:
+    histogram: dict[int, int] = {}
+    for lengths in episodes.values():
+        for length in lengths:
+            histogram[length] = histogram.get(length, 0) + 1
+    return dict(sorted(histogram.items()))
+
+
+def _check_h1(episodes: dict[tuple[int, str], list[int]]) -> dict:
+    lengths = [length for lst in episodes.values() for length in lst]
+    max_length = max(lengths) if lengths else 0
+    qualifying = sum(1 for length in lengths if length > H1_MIN_EPISODE_LENGTH)
+    return {
+        "passed": max_length > H1_MIN_EPISODE_LENGTH,
+        "max_episode_length": max_length,
+        "qualifying_episodes": qualifying,
+    }
+
+
+def _check_h2(world: World, history: list[dict]) -> dict:
+    total_cells = len(world.nodes) * 4  # 4 goods per node
+    final_storage_sum = sum(history[-1]["storage_totals"].values()) if history else 0.0
+    collapsed = final_storage_sum <= EPS
+
+    frozen = False
+    freeze_start_tick = None
+    consecutive = 0
+    for snap in history:
+        near_full_ratio = snap["near_full_count"] / total_cells if total_cells else 0.0
+        no_dispatch = len(snap["dispatches"]) == 0
+        if near_full_ratio >= H2_FREEZE_NEAR_FULL_FRACTION and no_dispatch:
+            if consecutive == 0:
+                freeze_start_tick = snap["tick"]
+            consecutive += 1
+            if consecutive >= H2_FREEZE_WINDOW:
+                frozen = True
+                break
+        else:
+            consecutive = 0
+            freeze_start_tick = None
+
+    return {
+        "passed": not collapsed and not frozen,
+        "collapsed": collapsed,
+        "frozen": frozen,
+        "final_storage_sum": final_storage_sum,
+        "freeze_start_tick": freeze_start_tick if frozen else None,
+    }
+
+
+def _compute_cascade_events(history: list[dict], window: int = H3_CASCADE_WINDOW) -> list[dict]:
+    shortage_ticks: dict[tuple[int, str], list[int]] = {}
+    for snap in history:
+        for key in snap["shortages"]:
+            shortage_ticks.setdefault(key, []).append(snap["tick"])
+
+    events = []
+    for snap in history:
+        tick = snap["tick"]
+        for dispatch in snap["dispatches"]:
+            before = dispatch["donor_exportable_before"]
+            if before <= EPS or dispatch["qty"] < H3_DRAWDOWN_FRACTION * before:
+                continue  # this shipment didn't meaningfully deplete the donor
+            donor_key = (dispatch["origin"], dispatch["good"])
+            later = [t for t in shortage_ticks.get(donor_key, []) if tick < t <= tick + window]
+            if later:
+                events.append(
+                    {
+                        "trigger_tick": tick,
+                        "donor": dispatch["origin"],
+                        "recipient": dispatch["destination"],
+                        "good": dispatch["good"],
+                        "donor_shortage_tick": min(later),
+                    }
+                )
+    return events
+
+
+def _compute_edge_utilization(history: list[dict], edges: dict[int, object]) -> dict[int, float]:
+    shipped = {edge_id: 0.0 for edge_id in edges}
+    for snap in history:
+        for dispatch in snap["dispatches"]:
+            for edge_id in dispatch["edge_path"]:
+                shipped[edge_id] += dispatch["qty"]
+
+    n_ticks = len(history)
+    utilization = {}
+    for edge_id, edge in edges.items():
+        denom = edge.capacity * n_ticks
+        utilization[edge_id] = shipped[edge_id] / denom if denom > EPS else 0.0
+    return utilization
+
+
+def print_verdict(report: dict) -> None:
+    h1, h2, h3 = report["h1"], report["h2"], report["h3"]
+    line = "=" * 60
+    print()
+    print(line)
+    print(f"VERDICT  seed={report['seed']}  ticks={report['ticks']}")
+    print(line)
+    print(
+        f"H1 (shortages emerge):   {'PASS' if h1['passed'] else 'FAIL'}  "
+        f"max_episode={h1['max_episode_length']}  qualifying_episodes={h1['qualifying_episodes']}"
+    )
+    print(
+        f"H2 (no collapse/freeze): {'PASS' if h2['passed'] else 'FAIL'}  "
+        f"collapsed={h2['collapsed']}  frozen={h2['frozen']}"
+        + (f"  freeze_start={h2['freeze_start_tick']}" if h2["frozen"] else "")
+    )
+    print(
+        f"H3 (cascades):           {'PASS' if h3['passed'] else 'FAIL'}  "
+        f"cascade_events={h3['cascade_events']}"
+    )
+    print(line)
+
+
+def dump_json(world: World, history: list[dict], params, report: dict, path) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    payload = {
+        "params": dataclasses.asdict(params),
+        "world": dataclasses.asdict(world),
+        "history": [_snapshot_to_jsonable(snap) for snap in history],
+        "report": _report_to_jsonable(report),
+    }
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _snapshot_to_jsonable(snap: dict) -> dict:
+    out = dict(snap)
+    out["shortages"] = [[node_id, good] for node_id, good in snap["shortages"]]
+    out["surpluses"] = [[node_id, good] for node_id, good in snap["surpluses"]]
+    out["unmet"] = [
+        [node_id, good, amount] for (node_id, good), amount in snap["unmet"].items()
+    ]
+    return out
+
+
+def _report_to_jsonable(report: dict) -> dict:
+    out = dict(report)
+    out["episodes"] = [
+        {"node": node_id, "good": good, "lengths": lengths}
+        for (node_id, good), lengths in report["episodes"].items()
+    ]
+    return out

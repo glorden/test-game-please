@@ -14,6 +14,7 @@ from sim.world import World
 
 GOODS = (RAW, FUEL, METAL, FOOD)
 EPS = 1e-9
+NEAR_FULL_FRACTION = 0.95
 
 
 def advance_tick(world: World) -> dict:
@@ -25,8 +26,8 @@ def advance_tick(world: World) -> dict:
         unmet[key] = unmet.get(key, 0.0) + amount
 
     shortages, surpluses = assess(world, unmet)
-    dispatch_logistics(world, shortages, surpluses, unmet)
-    return record_metrics(world, shortages, surpluses, unmet)
+    dispatches = dispatch_logistics(world, shortages, surpluses, unmet)
+    return record_metrics(world, shortages, surpluses, unmet, dispatches)
 
 
 def advance_cargo(world: World) -> None:
@@ -129,15 +130,20 @@ def record_metrics(
     shortages: set[tuple[int, str]],
     surpluses: set[tuple[int, str]],
     unmet: dict[tuple[int, str], float],
+    dispatches: list[dict],
 ) -> dict:
     storage_totals = {good: 0.0 for good in GOODS}
     storage_by_state = {state_id: {good: 0.0 for good in GOODS} for state_id in world.states}
+    near_full_count = 0
 
     for node in world.nodes.values():
         for good in GOODS:
-            storage_totals[good] += node.storage[good]
+            qty = node.storage[good]
+            storage_totals[good] += qty
             if node.state_id is not None:
-                storage_by_state[node.state_id][good] += node.storage[good]
+                storage_by_state[node.state_id][good] += qty
+            if qty >= NEAR_FULL_FRACTION * node.storage_cap:
+                near_full_count += 1
 
     return {
         "tick": world.tick,
@@ -147,4 +153,6 @@ def record_metrics(
         "surpluses": surpluses,
         "unmet": unmet,
         "cargo_in_transit": len(world.cargo),
+        "near_full_count": near_full_count,
+        "dispatches": dispatches,
     }
