@@ -162,3 +162,30 @@ svg.chart, svg.heatmap { width: 100%; height: auto; display: block; }
 table.stats { border-collapse: collapse; font-size: 0.85rem; }
 table.stats th, table.stats td { text-align: left; padding: 0.25rem 0.8rem 0.25rem 0; border-bottom: 1px solid var(--border); }
 table.stats th { color: var(--muted); font-weight: 500; }
+
+/* --- hover tooltips: [data-tip] on any element --- */
+[data-tip] { position: relative; cursor: help; border-bottom: 1px dotted var(--muted); }
+.enterprise-row[data-tip], .neighbor-card[data-tip] { border-bottom: none; }
+[data-tip]:hover::after, [data-tip]:focus::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 6px;
+  background: #0a0b0d;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  width: max-content;
+  max-width: 280px;
+  z-index: 200;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}

@@ -6,45 +6,46 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <div id="crisis-banner" class="crisis-banner crisis-{{ state.crisis_level }}">
+  <div id="crisis-banner" class="crisis-banner crisis-{{ state.crisis_level }}"
+       data-tip="Здоровье узла: 🟢 healthy ≥70, 🟡 strained 40–69, 🔴 crisis <40.">
     {{ {"healthy": "Всё стабильно", "strained": "Напряжённо", "crisis": "Кризис!"}[state.crisis_level] }}
   </div>
 
   <header>
     <h1>Узел <span id="node-name">{{ state.player_node.id }} ({{ state.player_node.name }})</span></h1>
     <div class="controls">
-      <button id="btn-pause">{{ "▶ Продолжить" if state.paused else "⏸ Пауза" }}</button>
-      <button id="btn-speed-1">×1</button>
-      <button id="btn-speed-2">×2</button>
-      <button id="btn-speed-4">×4</button>
-      <span>Такт: <span id="tick">{{ state.tick }}</span></span>
-      <button id="btn-step">Шаг (на паузе)</button>
+      <button id="btn-pause" data-tip="Остановить/возобновить автоматическое течение тактов.">{{ "▶ Продолжить" if state.paused else "⏸ Пауза" }}</button>
+      <button id="btn-speed-1" data-tip="1 такт ≈ 1 секунда реального времени.">×1</button>
+      <button id="btn-speed-2" data-tip="1 такт ≈ 0.5 секунды реального времени.">×2</button>
+      <button id="btn-speed-4" data-tip="1 такт ≈ 0.25 секунды реального времени.">×4</button>
+      <span data-tip="Один такт = один шаг симуляции: доставка грузов в пути, производство, потребление, оценка дефицита/избытка, логистика.">Такт: <span id="tick">{{ state.tick }}</span></span>
+      <button id="btn-step" data-tip="Продвинуть ровно один такт вручную — удобно на паузе.">Шаг (на паузе)</button>
     </div>
     <div class="scoreboard">
-      Счёт: <span id="score">{{ state.score }}</span> ·
-      Streak: <span id="streak">{{ state.streak }}</span> (лучший <span id="best-streak">{{ state.best_streak }}</span>) ·
-      Здоровье: <span id="health">{{ state.health }}</span>
+      <span data-tip="Растёт каждый такт: округлённое здоровье/10, плюс +1 за такт без единого дефицита у вас.">Счёт: <span id="score">{{ state.score }}</span></span> ·
+      <span data-tip="Тактов подряд без единого дефицита у вас. Обнуляется в момент любого дефицита.">Streak: <span id="streak">{{ state.streak }}</span> (лучший <span id="best-streak">{{ state.best_streak }}</span>)</span> ·
+      <span data-tip="0–100 в этот такт: −15 за каждый дефицитный у вас товар (плюс до −10 доп. штрафа от размера нехватки), +2 за каждый товар с устойчивым избытком (>35% склада).">Здоровье: <span id="health">{{ state.health }}</span></span>
     </div>
   </header>
 
   <section>
-    <h2>Склад</h2>
+    <h2 data-tip="Текущие запасы товаров на вашем узле. ⚠ = дефицит в этот такт, ▲ = устойчивый избыток (больше 35% вместимости склада).">Склад</h2>
     <div id="storage-gauges"></div>
   </section>
 
   <section>
-    <h2>Предприятия (приоритет)</h2>
+    <h2 data-tip="Мощность — максимум товара за такт при достатке сырья/топлива. Если входов не хватает на всех сразу — тот, кто выше в списке, получает нужное первым. Каждое предприятие ещё тратит 1 топливо/такт на содержание, отдельно от рецепта.">Предприятия (приоритет)</h2>
     <div id="enterprise-list"></div>
   </section>
 
   <section>
-    <h2>Рычаги</h2>
+    <h2 data-tip="Ручные решения по вашему узлу — что именно делает каждый рычаг, см. при наведении на конкретную кнопку.">Рычаги</h2>
     <div id="hoard-buttons"></div>
     <div id="rush-buttons"></div>
   </section>
 
   <section>
-    <h2>Соседи</h2>
+    <h2 data-tip="Узлы, напрямую соединённые с вашим ребром графа. Они живут по тем же правилам сами по себе — вы ими не управляете.">Соседи</h2>
     <div id="neighbor-list"></div>
   </section>
 

@@ -3,6 +3,21 @@ const GOOD_LABELS = {raw: "Сырьё", fuel: "Топливо", metal: "Мета
 const GOOD_COLORS = {raw: "#9a9a9a", fuel: "#e0a030", metal: "#5a9fd4", food: "#6abf69"};
 const CRISIS_TEXT = {healthy: "Всё стабильно", strained: "Напряжённо", crisis: "Кризис!"};
 
+const GOOD_TOOLTIPS = {
+  raw: "Сырьё добывают шахты. Нужно заводам (для топлива) и металлургии (для металла).",
+  fuel: "Топливо делают заводы из сырья. Нужно металлургии, ферме, содержанию любого предприятия (1/такт каждому) и перевозкам грузов.",
+  metal: "Металл делает металлургия из сырья и топлива. Столица государства тратит 40/такт на свои нужды.",
+  food: "Еду делают фермы из топлива. Съедается населением вашего узла (0.02 на жителя за такт).",
+};
+
+const ENTERPRISE_LABELS = {mine: "Шахта", refinery: "Завод", metallurgy: "Металлургия", farm: "Ферма"};
+const ENTERPRISE_TOOLTIPS = {
+  mine: "Добывает сырьё без входных ресурсов. Мощность = сырья за такт при полной загрузке.",
+  refinery: "Перерабатывает сырьё в топливо (1.2 сырья на 1 топливо). Мощность = топлива за такт при достатке сырья.",
+  metallurgy: "Делает металл из сырья и топлива (1.2 сырья + 0.4 топлива на 1 металл). Мощность = металла за такт при достатке обоих входов.",
+  farm: "Делает еду из топлива (0.25 топлива на 1 еду). Мощность = еды за такт при достатке топлива.",
+};
+
 let lastRenderedTick = -1;
 let lastGaugesSig = null;
 let lastEnterprisesSig = null;
@@ -63,9 +78,9 @@ function renderGauges(node) {
     const isSurplus = node.surpluses.includes(good);
     const wrap = document.createElement("div");
     wrap.innerHTML = `
-      <div class="gauge-label">${GOOD_LABELS[good]} ${isShort ? "⚠" : ""}${isSurplus ? "▲" : ""}</div>
+      <div class="gauge-label" data-tip="${GOOD_TOOLTIPS[good]}">${GOOD_LABELS[good]} ${isShort ? "⚠" : ""}${isSurplus ? "▲" : ""}</div>
       <div class="gauge-track"><div class="gauge-fill" style="width:${pct}%;background:${GOOD_COLORS[good]}"></div></div>
-      <div class="gauge-value">${qty.toFixed(1)} / ${node.storage_cap.toFixed(0)}</div>
+      <div class="gauge-value" data-tip="Текущий запас / вместимость склада узла (storage_cap).">${qty.toFixed(1)} / ${node.storage_cap.toFixed(0)}</div>
     `;
     el.appendChild(wrap);
   }
@@ -90,8 +105,9 @@ function renderEnterprises(node) {
     const ent = byId[eid];
     const row = document.createElement("div");
     row.className = "enterprise-row";
+    row.setAttribute("data-tip", ENTERPRISE_TOOLTIPS[ent.kind] || "");
     row.innerHTML = `
-      <span>${i + 1}. ${ent.kind} (мощность ${ent.capacity})</span>
+      <span>${i + 1}. ${ENTERPRISE_LABELS[ent.kind] || ent.kind} (мощность ${ent.capacity})</span>
       <button data-dir="up" ${i === 0 ? "disabled" : ""}>&uarr;</button>
       <button data-dir="down" ${i === order.length - 1 ? "disabled" : ""}>&darr;</button>
     `;
@@ -116,19 +132,24 @@ function renderLevers(node) {
   lastLeversSig = sig;
 
   const hoardEl = document.getElementById("hoard-buttons");
-  hoardEl.innerHTML = "<div class='lever-label'>Придержать (не вывозить автоматически):</div>";
+  hoardEl.innerHTML =
+    "<div class='lever-label' data-tip=\"Товар не будет автоматически вывозиться соседям, даже если у вас избыток. " +
+    "Имеет эффект только пока товар реально в избытке (выше 35% склада).\">Придержать (не вывозить автоматически):</div>";
   for (const good of GOODS) {
     const active = node.policy.hoard.includes(good);
     const noEffect = !node.surpluses.includes(good);
     const btn = document.createElement("button");
     btn.className = "lever-btn" + (active ? " active" : "");
     btn.textContent = GOOD_LABELS[good] + (noEffect && !active ? " (сейчас без эффекта)" : "");
+    btn.setAttribute("data-tip", GOOD_TOOLTIPS[good]);
     btn.onclick = () => post("/api/policy/hoard", {good, hoard: !active}).then(refresh);
     hoardEl.appendChild(btn);
   }
 
   const rushEl = document.getElementById("rush-buttons");
-  rushEl.innerHTML = "<div class='lever-label'>Срочный запрос (обслужить в первую очередь):</div>";
+  rushEl.innerHTML =
+    "<div class='lever-label' data-tip=\"Ваш дефицит этого товара будет обслужен логистикой в первую очередь на следующем такте, " +
+    "не по общей очереди «больше дефицит — раньше».\">Срочный запрос (обслужить в первую очередь):</div>";
   if (node.shortages.length === 0) {
     rushEl.innerHTML += "<span class='muted'>сейчас нет дефицита</span>";
   }
@@ -137,6 +158,7 @@ function renderLevers(node) {
     const btn = document.createElement("button");
     btn.className = "lever-btn" + (active ? " active" : "");
     btn.textContent = GOOD_LABELS[good];
+    btn.setAttribute("data-tip", GOOD_TOOLTIPS[good]);
     btn.onclick = () => post("/api/policy/rush", {good, rush: !active}).then(refresh);
     rushEl.appendChild(btn);
   }
@@ -163,9 +185,9 @@ function renderNeighbors(neighbors, cap) {
     const card = document.createElement("div");
     card.className = "neighbor-card";
     card.innerHTML = `
-      <div class="neighbor-name">${n.name} ${n.cross_border ? "🌐" : ""}</div>
-      <div class="neighbor-meta">до нас: ${n.transit_time} такт(ов)</div>
-      ${bars}
+      <div class="neighbor-name" data-tip="Этот узел живёт сам по себе — вы им не управляете.${n.cross_border ? " 🌐 значит он в другом государстве." : ""}">${n.name} ${n.cross_border ? "🌐" : ""}</div>
+      <div class="neighbor-meta" data-tip="Столько тактов идёт груз между вами и этим узлом.">до нас: ${n.transit_time} такт(ов)</div>
+      <div data-tip="Его запасы сырья/топлива/металла/еды — тот же порядок и цвета, что у вас на складе.">${bars}</div>
       ${shortTag}${surplusTag}
     `;
     el.appendChild(card);
