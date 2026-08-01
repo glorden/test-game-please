@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>world-sim — отчёт по партии</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <h1>Отчёт по партии — узел {{ report.node_id }}</h1>
+    <div class="report-header">
+      <span>Seed: <strong>{{ report.seed }}</strong></span>
+      <span>Сыграно тактов: <strong>{{ report.ticks_played }}</strong></span>
+      <span>Счёт: <strong>{{ report.score }}</strong></span>
+      <span>Streak сейчас: <strong>{{ report.streak }}</strong></span>
+      <span>Лучший streak: <strong>{{ report.best_streak }}</strong></span>
+    </div>
+  </header>
+
+  <section>
+    <h2>Склад узла во времени</h2>
+    {{ report.storage_chart | safe }}
+  </section>
+
+  <section>
+    <h2>Здоровье во времени</h2>
+    {{ report.health_chart | safe }}
+  </section>
+
+  <section>
+    <h2>Дефициты по тактам</h2>
+    {{ report.deficit_heatmap | safe }}
+  </section>
+
+  <section>
+    <h2>Эпизоды дефицита</h2>
+    <table class="stats">
+      <tr><th>Товар</th><th>Эпизодов</th><th>Макс. длина</th><th>Всего тактов в дефиците</th></tr>
+      {% for good, stats in report.episode_stats.items() %}
+      <tr>
+        <td>{{ report.good_labels[good] }}</td>
+        <td>{{ stats.count }}</td>
+        <td>{{ stats.max }}</td>
+        <td>{{ stats.total_ticks }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+
+  <section>
+    <h2>Как использовались рычаги</h2>
+    <table class="stats">
+      <tr><th>Товар</th><th>Придержать — переключений</th><th>Срочный запрос — переключений</th></tr>
+      {% for good in report.hoard_counts.keys() %}
+      <tr>
+        <td>{{ report.good_labels[good] }}</td>
+        <td>{{ report.hoard_counts[good] }}</td>
+        <td>{{ report.rush_counts[good] }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p class="muted">Смен приоритета предприятий: {{ report.priority_changes }}</p>
+  </section>
+
+  <footer>
+    <a href="/game">Назад к игре</a> · <a href="/">Новая игра</a>
+  </footer>
+</body>
+</html>

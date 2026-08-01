@@ -20,12 +20,17 @@ class GameSession:
         self.node_id = node_id
         self.policy = PlayerPolicy(node_id=node_id)
         self.history: list[dict] = []
+        self.node_storage_history: list[dict] = []
+        self.health_history: list[int] = []
         self.score = 0
         self.streak = 0
         self.best_streak = 0
         self.paused = True
         self.speed = 1
         self.last_health = 100
+        self.hoard_toggle_counts: dict[str, int] = {}
+        self.rush_toggle_counts: dict[str, int] = {}
+        self.priority_change_count = 0
         self._stop = False
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
 
@@ -64,6 +69,8 @@ class GameSession:
         active = {good for (node_id, good) in snap["shortages"] if node_id == self.node_id}
         self.policy.rush &= active
         self.last_health = health
+        self.node_storage_history.append(dict(self.world.nodes[self.node_id].storage))
+        self.health_history.append(health)
 
     def set_paused(self, paused: bool) -> None:
         with self.lock:
@@ -76,10 +83,12 @@ class GameSession:
     def set_policy_hoard(self, good: str, hoard: bool) -> None:
         with self.lock:
             (self.policy.hoard.add if hoard else self.policy.hoard.discard)(good)
+            self.hoard_toggle_counts[good] = self.hoard_toggle_counts.get(good, 0) + 1
 
     def set_policy_rush(self, good: str, rush: bool) -> None:
         with self.lock:
             (self.policy.rush.add if rush else self.policy.rush.discard)(good)
+            self.rush_toggle_counts[good] = self.rush_toggle_counts.get(good, 0) + 1
 
     def set_enterprise_priority(self, ordered_ids: list[int]) -> None:
         with self.lock:
@@ -87,6 +96,7 @@ class GameSession:
             if sorted(ordered_ids) != sorted(node.enterprise_ids):
                 raise ValueError("priority must be a permutation of this node's enterprises")
             self.policy.enterprise_priority = ordered_ids
+            self.priority_change_count += 1
 
     def snapshot_for_api(self) -> dict:
         with self.lock:

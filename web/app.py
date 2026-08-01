@@ -3,6 +3,7 @@ import threading
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 
 from sim.generate import SimParams, generate_world
+from web.report import build_report
 from web.scoring import GOODS
 from web.session import GameSession
 
@@ -55,6 +56,13 @@ def create_app() -> Flask:
         if session is None:
             return redirect(url_for("index"))
         return render_template("game.html", state=session.snapshot_for_api())
+
+    @app.get("/report")
+    def report():
+        session = get_session()
+        if session is None:
+            return redirect(url_for("index"))
+        return render_template("report.html", report=build_report(session))
 
     @app.get("/api/state")
     def api_state():
