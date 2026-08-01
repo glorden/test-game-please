@@ -3,9 +3,13 @@ import threading
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 
 from sim.generate import SimParams, generate_world
+from sim.routes import build_adjacency, count_neighbor_producers, has_backup_route
 from web.report import build_report
 from web.scoring import GOODS
 from web.session import GameSession
+
+# M5: same Russian enterprise labels the in-game dashboard uses (web/static/app.js).
+ENTERPRISE_LABELS = {"mine": "Шахта", "refinery": "Завод", "metallurgy": "Металлургия", "farm": "Ферма"}
 
 _session: GameSession | None = None
 _session_lock = threading.Lock()
@@ -32,10 +36,31 @@ def create_app() -> Flask:
     def index():
         seed = request.args.get("seed", default=1, type=int)
         world = generate_world(SimParams(seed=seed))
-        nodes = [
-            {"id": n.id, "name": n.name, "state_id": n.state_id, "population": n.population}
-            for n in sorted(world.nodes.values(), key=lambda n: n.id)
-        ]
+        adjacency = build_adjacency(world.edges)
+
+        # M5: facts from the model, not a difficulty score - see HYPOTHESES.md's
+        # "Этап 2" node-picker finding (some nodes are a trivial 100%-healthy
+        # walk, others are near-constant crisis, and the player had no way to
+        # tell in advance).
+        nodes = []
+        for n in sorted(world.nodes.values(), key=lambda n: n.id):
+            kinds = sorted({world.enterprises[eid].kind for eid in n.enterprise_ids})
+            nodes.append(
+                {
+                    "id": n.id,
+                    "name": n.name,
+                    "state_id": n.state_id,
+                    "state_name": world.states[n.state_id].name if n.state_id is not None else None,
+                    "population": n.population,
+                    "produces": [ENTERPRISE_LABELS.get(k, k) for k in kinds],
+                    "distance_to_front": n.distance_to_front,
+                    "has_local_food": "farm" in kinds,
+                    "has_local_fuel": "refinery" in kinds,
+                    "food_neighbors": count_neighbor_producers(world, n.id, adjacency, "farm"),
+                    "fuel_neighbors": count_neighbor_producers(world, n.id, adjacency, "refinery"),
+                    "has_backup_route": has_backup_route(world.edges, adjacency, n.id),
+                }
+            )
         return render_template("index.html", seed=seed, nodes=nodes)
 
     @app.post("/new-game")

@@ -3,25 +3,65 @@
 <head>
   <meta charset="utf-8">
   <title>world-sim — выбор узла</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background:#14161a; color:#e8e6e1; margin:0; padding:24px 16px; }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    h1 { font-size:1.3rem; margin:0 0 14px; }
+    form.seed-form { margin-bottom: 16px; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+    th, td { border: 1px solid #2c2f36; padding: 6px 8px; text-align: left; }
+    th { background: #1c1e23; font-weight: 600; }
+    tr:nth-child(even) td { background: #191b20; }
+    .num { text-align: right; }
+    .yes { color: #6abf69; }
+    .no { color: #d4715a; }
+    .muted { opacity: 0.6; }
+    button { cursor: pointer; }
+  </style>
 </head>
 <body>
-  <h1>world-sim: Этап 2</h1>
+<div class="wrap">
+  <h1>world-sim — выбор узла</h1>
 
-  <form method="get" action="/">
+  <form class="seed-form" method="get" action="/">
     <label>Seed: <input type="number" name="seed" value="{{ seed }}"></label>
     <button type="submit">Показать</button>
   </form>
 
-  <p>Seed {{ seed }} — выберите узел, за который будете играть:</p>
+  <p>Seed {{ seed }} — ниже факты из модели по каждому узлу. Оценки сложности намеренно нет — делайте вывод по цифрам.</p>
 
-  <table border="1" cellpadding="4" cellspacing="0">
-    <tr><th>ID</th><th>Имя</th><th>Государство</th><th>Население</th><th></th></tr>
+  <table>
+    <tr>
+      <th>ID</th>
+      <th>Имя</th>
+      <th>Государство</th>
+      <th class="num">Население</th>
+      <th>Производит</th>
+      <th class="num">До фронта, прыжков</th>
+      <th>Еда</th>
+      <th>Топливо</th>
+      <th>Запасной маршрут</th>
+      <th></th>
+    </tr>
     {% for n in nodes %}
     <tr>
       <td>{{ n.id }}</td>
       <td>{{ n.name }}</td>
-      <td>{{ n.state_id if n.state_id is not none else "нейтральный" }}</td>
-      <td>{{ n.population }}</td>
+      <td>{{ n.state_name if n.state_name else "нейтральный" }}</td>
+      <td class="num">{{ n.population }}</td>
+      <td>{{ n.produces | join(", ") if n.produces else "—" }}</td>
+      <td class="num">{{ n.distance_to_front if n.distance_to_front >= 0 else "?" }}</td>
+      <td>
+        {% if n.has_local_food %}<span class="yes">своя ферма</span>
+        {% elif n.food_neighbors > 0 %}{{ n.food_neighbors }} сосед(ей) с фермой
+        {% else %}<span class="no">нет ни своей, ни у соседей</span>{% endif %}
+      </td>
+      <td>
+        {% if n.has_local_fuel %}<span class="yes">свой завод</span>
+        {% elif n.fuel_neighbors > 0 %}{{ n.fuel_neighbors }} сосед(ей) с заводом
+        {% else %}<span class="no">нет ни своего, ни у соседей</span>{% endif %}
+      </td>
+      <td>{% if n.has_backup_route %}<span class="yes">есть</span>{% else %}<span class="no">нет</span>{% endif %}</td>
       <td>
         <form method="post" action="/new-game" style="margin:0">
           <input type="hidden" name="seed" value="{{ seed }}">
@@ -32,5 +72,6 @@
     </tr>
     {% endfor %}
   </table>
+</div>
 </body>
 </html>
