@@ -2,11 +2,58 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <title>world-sim — игра</title>
+  <title>world-sim — Узел {{ state.player_node.id }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <h1>Узел {{ state.player_node.id }} ({{ state.player_node.name }})</h1>
-  <p>Такт: {{ state.tick }} | Счёт: {{ state.score }} | Streak: {{ state.streak }}</p>
-  <p>Полный дашборд появится на M9. Текущее состояние: <a href="/api/state">/api/state</a></p>
+  <div id="crisis-banner" class="crisis-banner crisis-{{ state.crisis_level }}">
+    {{ {"healthy": "Всё стабильно", "strained": "Напряжённо", "crisis": "Кризис!"}[state.crisis_level] }}
+  </div>
+
+  <header>
+    <h1>Узел <span id="node-name">{{ state.player_node.id }} ({{ state.player_node.name }})</span></h1>
+    <div class="controls">
+      <button id="btn-pause">{{ "▶ Продолжить" if state.paused else "⏸ Пауза" }}</button>
+      <button id="btn-speed-1">×1</button>
+      <button id="btn-speed-2">×2</button>
+      <button id="btn-speed-4">×4</button>
+      <span>Такт: <span id="tick">{{ state.tick }}</span></span>
+      <button id="btn-step">Шаг (на паузе)</button>
+    </div>
+    <div class="scoreboard">
+      Счёт: <span id="score">{{ state.score }}</span> ·
+      Streak: <span id="streak">{{ state.streak }}</span> (лучший <span id="best-streak">{{ state.best_streak }}</span>) ·
+      Здоровье: <span id="health">{{ state.health }}</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>Склад</h2>
+    <div id="storage-gauges"></div>
+  </section>
+
+  <section>
+    <h2>Предприятия (приоритет)</h2>
+    <div id="enterprise-list"></div>
+  </section>
+
+  <section>
+    <h2>Рычаги</h2>
+    <div id="hoard-buttons"></div>
+    <div id="rush-buttons"></div>
+  </section>
+
+  <section>
+    <h2>Соседи</h2>
+    <div id="neighbor-list"></div>
+  </section>
+
+  <footer>
+    <a href="/report">Итоговый отчёт по партии</a> · <a href="/">Новая игра</a>
+  </footer>
+
+  <div id="toast-feed"></div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

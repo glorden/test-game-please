@@ -1,0 +1,152 @@
+:root {
+  --bg: #14161a;
+  --panel: #1e2126;
+  --text: #e8e8e8;
+  --muted: #8a8f98;
+  --border: #2c3038;
+  --raw: #9a9a9a;
+  --fuel: #e0a030;
+  --metal: #5a9fd4;
+  --food: #6abf69;
+  --healthy: #6abf69;
+  --strained: #e0a030;
+  --crisis: #d9534f;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, sans-serif;
+  margin: 0;
+  padding: 0 0 3rem;
+}
+
+.crisis-banner {
+  padding: 0.6rem 1rem;
+  text-align: center;
+  font-weight: 600;
+  transition: background-color 0.3s;
+}
+.crisis-healthy { background: var(--healthy); color: #08210c; }
+.crisis-strained { background: var(--strained); color: #2b1c00; }
+.crisis-crisis { background: var(--crisis); color: #2b0605; }
+
+header { padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); }
+header h1 { margin: 0 0 0.5rem; font-size: 1.4rem; }
+
+.controls, .scoreboard {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0.3rem 0;
+}
+.scoreboard { color: var(--muted); font-size: 0.9rem; }
+
+.controls button, .lever-btn {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.controls button.active, .lever-btn.active { background: #3a4a63; border-color: #5a7aa8; }
+.controls button:hover, .lever-btn:hover, .enterprise-row button:hover { border-color: #5a7aa8; }
+
+section { padding: 1rem 1.5rem; }
+section h2 {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0 0 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+#storage-gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.8rem;
+}
+.gauge-label { font-size: 0.85rem; margin-bottom: 0.25rem; }
+.gauge-track { height: 10px; background: var(--panel); border-radius: 5px; overflow: hidden; }
+.gauge-fill { height: 100%; transition: width 0.4s; }
+.gauge-value { font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
+
+.enterprise-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+.enterprise-row button {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+  width: 1.8rem;
+}
+.enterprise-row button:disabled { opacity: 0.3; cursor: default; }
+
+.lever-label { color: var(--muted); font-size: 0.78rem; margin: 0.5rem 0 0.3rem; }
+.muted { color: var(--muted); font-size: 0.85rem; }
+
+#neighbor-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.6rem;
+}
+.neighbor-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.6rem;
+  font-size: 0.8rem;
+}
+.neighbor-name { font-weight: 600; margin-bottom: 0.2rem; }
+.neighbor-meta { color: var(--muted); font-size: 0.72rem; margin-bottom: 0.35rem; }
+.mini-bar { height: 4px; background: #2a2d33; border-radius: 2px; margin-bottom: 2px; overflow: hidden; }
+.mini-bar div { height: 100%; }
+.tag {
+  display: inline-block;
+  font-size: 0.68rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 3px;
+  margin-top: 0.3rem;
+  margin-right: 0.2rem;
+}
+.tag-short { background: #4a2020; color: #f0a0a0; }
+.tag-surplus { background: #204a28; color: #a0f0b0; }
+
+#toast-feed {
+  position: fixed;
+  bottom: 1rem;
+  right: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  z-index: 100;
+}
+.toast {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+  animation: fadein 0.3s;
+}
+.toast-in { border-left: 3px solid var(--healthy); }
+.toast-out { border-left: 3px solid var(--fuel); }
+@keyframes fadein {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+footer { padding: 1rem 1.5rem; color: var(--muted); font-size: 0.85rem; }
+footer a { color: #7aa8d8; }
