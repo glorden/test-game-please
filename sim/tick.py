@@ -9,6 +9,7 @@ from sim.goods import (
     STATE_METAL_UPKEEP,
     SURPLUS_THRESHOLD_FRACTION,
 )
+from sim.logistics import dispatch_logistics
 from sim.world import World
 
 GOODS = (RAW, FUEL, METAL, FOOD)
@@ -24,7 +25,7 @@ def advance_tick(world: World) -> dict:
         unmet[key] = unmet.get(key, 0.0) + amount
 
     shortages, surpluses = assess(world, unmet)
-    dispatch_logistics(world, shortages, surpluses)
+    dispatch_logistics(world, shortages, surpluses, unmet)
     return record_metrics(world, shortages, surpluses, unmet)
 
 
@@ -121,12 +122,6 @@ def assess(
             if node.storage[good] > SURPLUS_THRESHOLD_FRACTION * node.storage_cap:
                 surpluses.add(key)
     return shortages, surpluses
-
-
-def dispatch_logistics(
-    world: World, shortages: set[tuple[int, str]], surpluses: set[tuple[int, str]]
-) -> None:
-    pass  # no-op stub until M4
 
 
 def record_metrics(
