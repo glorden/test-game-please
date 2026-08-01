@@ -3,6 +3,7 @@ import threading
 from flask import Flask, jsonify, redirect, render_template, request, url_for
 
 from sim.generate import SimParams, generate_world
+from web.scoring import GOODS
 from web.session import GameSession
 
 _session: GameSession | None = None
@@ -61,5 +62,35 @@ def create_app() -> Flask:
         if session is None:
             return jsonify(error="no active game"), 404
         return jsonify(session.snapshot_for_api())
+
+    @app.post("/api/policy/hoard")
+    def api_policy_hoard():
+        data = request.get_json(silent=True) or {}
+        good = data.get("good")
+        if good not in GOODS:
+            return jsonify(error=f"unknown good {good!r}, expected one of {GOODS}"), 400
+        get_session().set_policy_hoard(good, bool(data.get("hoard")))
+        return jsonify(ok=True)
+
+    @app.post("/api/policy/rush")
+    def api_policy_rush():
+        data = request.get_json(silent=True) or {}
+        good = data.get("good")
+        if good not in GOODS:
+            return jsonify(error=f"unknown good {good!r}, expected one of {GOODS}"), 400
+        get_session().set_policy_rush(good, bool(data.get("rush")))
+        return jsonify(ok=True)
+
+    @app.post("/api/policy/priority")
+    def api_policy_priority():
+        data = request.get_json(silent=True) or {}
+        ordered_ids = data.get("ordered_ids")
+        if not isinstance(ordered_ids, list) or not all(isinstance(x, int) for x in ordered_ids):
+            return jsonify(error="ordered_ids must be a list of integers"), 400
+        try:
+            get_session().set_enterprise_priority(ordered_ids)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        return jsonify(ok=True)
 
     return app
