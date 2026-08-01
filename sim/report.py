@@ -40,6 +40,7 @@ def build_report(world: World, history: list[dict], params) -> dict:
         "edge_utilization": _compute_edge_utilization(history, world.edges),
         "edge_load_stats": _compute_edge_load_stats(history, world.edges),
         "fuel_transport_share": _compute_fuel_transport_share(history),
+        "transport_radius": _compute_transport_radius(history),
         "episodes": episodes,
     }
 
@@ -216,6 +217,30 @@ def _compute_fuel_transport_share(history: list[dict]) -> dict:
     }
 
 
+def _compute_transport_radius(history: list[dict]) -> dict:
+    """M3 diagnostic: qty-weighted average transit_time actually shipped -
+    answers whether raising transport cost visibly shortens shipments
+    (logistics basins forming around hubs) or long-haul trade persists."""
+    total_qty = 0.0
+    qty_weighted_ticks = 0.0
+    unweighted_ticks = 0
+    n_dispatches = 0
+    for snap in history:
+        for dispatch in snap["dispatches"]:
+            qty = dispatch["qty"]
+            tt = dispatch["transit_time"]
+            total_qty += qty
+            qty_weighted_ticks += qty * tt
+            unweighted_ticks += tt
+            n_dispatches += 1
+    return {
+        "avg_transit_ticks_by_qty": qty_weighted_ticks / total_qty if total_qty > EPS else 0.0,
+        "avg_transit_ticks_unweighted": unweighted_ticks / n_dispatches if n_dispatches else 0.0,
+        "dispatch_count": n_dispatches,
+        "total_qty_shipped": total_qty,
+    }
+
+
 def print_verdict(report: dict) -> None:
     h1, h2, h3 = report["h1"], report["h2"], report["h3"]
     line = "=" * 60
@@ -247,6 +272,11 @@ def print_verdict(report: dict) -> None:
     print(
         f"M0 fuel share: transport={fts['transport_share'] * 100:5.1f}%  "
         f"(transport={fts['fuel_spent_transport']:.1f}, production={fts['fuel_spent_production']:.1f})"
+    )
+    tr = report["transport_radius"]
+    print(
+        f"M3 transport radius: avg_ticks_by_qty={tr['avg_transit_ticks_by_qty']:.2f}  "
+        f"dispatches={tr['dispatch_count']}"
     )
     print(line)
 
