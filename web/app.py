@@ -1,3 +1,4 @@
+import json
 import threading
 
 from flask import Flask, jsonify, redirect, render_template, request, url_for
@@ -10,6 +11,11 @@ from web.session import GameSession
 
 # M5: same Russian enterprise labels the in-game dashboard uses (web/static/app.js).
 ENTERPRISE_LABELS = {"mine": "Шахта", "refinery": "Завод", "metallurgy": "Металлургия", "farm": "Ферма"}
+
+# kind -> good it produces, reusing the same colors report.py/render_html.py already use for goods.
+KIND_GOOD = {"mine": "raw", "refinery": "fuel", "metallurgy": "metal", "farm": "food"}
+GOOD_COLORS = {"raw": "#9a9a9a", "fuel": "#e0a030", "metal": "#5a9fd4", "food": "#6abf69"}
+GOOD_LETTERS = {"raw": "С", "fuel": "Т", "metal": "М", "food": "Е"}
 
 _session: GameSession | None = None
 _session_lock = threading.Lock()
@@ -31,6 +37,7 @@ def replace_session(new_session: GameSession) -> None:
 
 def create_app() -> Flask:
     app = Flask(__name__)
+    app.config["TEMPLATES_AUTO_RELOAD"] = True
 
     @app.get("/")
     def index():
@@ -62,6 +69,43 @@ def create_app() -> Flask:
                 }
             )
         return render_template("index.html", seed=seed, nodes=nodes)
+
+    @app.get("/map")
+    def world_map():
+        seed = request.args.get("seed", default=1, type=int)
+        world = generate_world(SimParams(seed=seed))
+        front_set = set(world.front_edges)
+
+        nodes = []
+        for n in sorted(world.nodes.values(), key=lambda n: n.id):
+            kinds = sorted({world.enterprises[eid].kind for eid in n.enterprise_ids})
+            is_capital = any(s.capital_node == n.id for s in world.states.values())
+            nodes.append(
+                {
+                    "id": n.id,
+                    "name": n.name,
+                    "population": n.population,
+                    "state_id": n.state_id,
+                    "state_name": world.states[n.state_id].name if n.state_id is not None else None,
+                    "is_capital": is_capital,
+                    "kinds": kinds,
+                    "distance_to_front": n.distance_to_front,
+                }
+            )
+        edges = [
+            {"id": e.id, "a": e.a, "b": e.b, "is_front": e.id in front_set}
+            for e in world.edges.values()
+        ]
+        data = {"nodes": nodes, "edges": edges}
+        return render_template(
+            "map.html",
+            seed=seed,
+            data_json=json.dumps(data, ensure_ascii=False),
+            kind_good=KIND_GOOD,
+            good_colors=GOOD_COLORS,
+            good_letters=GOOD_LETTERS,
+            enterprise_labels=ENTERPRISE_LABELS,
+        )
 
     @app.post("/new-game")
     def new_game():

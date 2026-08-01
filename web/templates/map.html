@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>world-sim — карта, seed {{ seed }}</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { background:#14161a; color:#e8e6e1; font-family: system-ui, -apple-system, sans-serif; margin:0; padding:20px 16px; }
+    .wrap { max-width: 1400px; margin: 0 auto; }
+    h1 { font-size:1.2rem; margin:0 0 12px; }
+    a { color:#7fb3e0; }
+    form.seed-form { margin-bottom: 14px; display:flex; gap:8px; align-items:center; }
+    input[type=number] { background:#1c1e23; border:1px solid #3a3d44; color:#e8e6e1; padding:4px 8px; border-radius:4px; width:80px; }
+    button { background:#1c1e23; border:1px solid #3a3d44; color:#e8e6e1; padding:4px 12px; border-radius:4px; cursor:pointer; }
+    button:hover { background:#26292f; }
+    .legend { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px; font-size:12.5px; color:#b8b6ae; align-items:center; }
+    .legend .swatch { display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:5px; vertical-align:-2px; }
+    .legend .badge { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; border-radius:50%; font-size:9px; font-weight:600; margin-right:5px; vertical-align:-3px; color:#14161a; }
+    #info { min-height: 22px; font-size:13px; color:#b8b6ae; margin-bottom:10px; }
+    #stage { width:100%; background:#1a1c21; border-radius:8px; border:1px solid #2c2f36; }
+    .node-circle { cursor:pointer; }
+    .node-circle:hover { filter: brightness(1.2); }
+    text { user-select:none; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>world-sim — карта мира, seed {{ seed }} · <a href="/">выбор узла</a> · <a href="/game">игра</a></h1>
+
+  <form class="seed-form" method="get" action="/map">
+    <label>Seed: <input type="number" name="seed" value="{{ seed }}"></label>
+    <button type="submit">Показать</button>
+  </form>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:#4a7ba8;border:1px solid #7fb3e0;"></span>State A</span>
+    <span><span class="swatch" style="background:#a85a3a;border:1px solid #d4855f;"></span>State B</span>
+    <span><span class="swatch" style="background:#5a5c63;border:1px solid #888a90;"></span>нейтральный</span>
+    <span><span style="display:inline-block;width:18px;height:3px;background:#e24b4a;margin-right:5px;vertical-align:2px;"></span>линия фронта</span>
+    <span style="opacity:0.7;">размер точки = население, кольцо = столица</span>
+    {% for good, letter in good_letters.items() %}
+    <span><span class="badge" style="background:{{ good_colors[good] }};">{{ letter }}</span>{{ {'raw':'сырьё','fuel':'топливо','metal':'металл','food':'еда'}[good] }}</span>
+    {% endfor %}
+  </div>
+
+  <div id="info">Наведите или кликните на узел, чтобы увидеть детали</div>
+
+  <div id="stage">
+    <svg id="svg" width="100%" viewBox="0 0 1400 820"></svg>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js" crossorigin="anonymous"></script>
+<script>
+window.addEventListener('error', function(e) {
+  var pre = document.createElement('pre');
+  pre.id = 'js-error';
+  pre.style.color = '#e24b4a';
+  pre.style.whiteSpace = 'pre-wrap';
+  pre.textContent = 'JS ERROR: ' + e.message + ' (' + e.filename + ':' + e.lineno + ':' + e.colno + ')\n' + (e.error && e.error.stack ? e.error.stack : '');
+  document.body.appendChild(pre);
+});
+</script>
+<script>
+const DATA = {{ data_json | safe }};
+const KIND_GOOD = {{ kind_good | tojson }};
+const GOOD_COLORS = {{ good_colors | tojson }};
+const GOOD_LETTERS = {{ good_letters | tojson }};
+const KIND_LABELS_RU = {mine: "шахта", refinery: "завод", metallurgy: "металлургия", farm: "ферма"};
+
+const SIM_W = 1400, SIM_H = 820;
+const svg = d3.select("#svg");
+
+const pops = DATA.nodes.map(n => n.population);
+const minPop = Math.min(...pops), maxPop = Math.max(...pops);
+const rScale = p => 16 + 34 * Math.sqrt((p - minPop) / Math.max(1, (maxPop - minPop)));
+DATA.nodes.forEach(n => { n.r = rScale(n.population); });
+
+const nodeById = {};
+DATA.nodes.forEach(n => nodeById[n.id] = n);
+// d3.forceLink hardcodes .source/.target (only node *matching* goes through
+// .id()) - our edges use a/b, so alias them rather than rename everywhere.
+DATA.edges.forEach(e => { e.source = e.a; e.target = e.b; });
+
+const edgeLayer = svg.append("g");
+const nodeLayer = svg.append("g");
+
+const linkLines = edgeLayer.selectAll("line").data(DATA.edges).join("line")
+  .attr("stroke", d => d.is_front ? "#e24b4a" : "#3a3d44")
+  .attr("stroke-width", d => d.is_front ? 3 : 1);
+
+const STATE_FILL = {0: "#4a7ba8", 1: "#a85a3a", "neutral": "#5a5c63"};
+const STATE_STROKE = {0: "#7fb3e0", 1: "#d4855f", "neutral": "#888a90"};
+
+const nodeGroups = nodeLayer.selectAll("g").data(DATA.nodes).join("g")
+  .attr("class", "node-circle")
+  .on("mouseenter click", (event, n) => showInfo(n));
+
+nodeGroups.append("circle")
+  .attr("r", d => d.r)
+  .attr("fill", d => STATE_FILL[d.state_id ?? "neutral"])
+  .attr("stroke", d => STATE_STROKE[d.state_id ?? "neutral"])
+  .attr("stroke-width", 1.5);
+
+nodeGroups.filter(d => d.is_capital).append("circle")
+  .attr("r", d => d.r + 5)
+  .attr("fill", "none")
+  .attr("stroke", "#e8e6e1")
+  .attr("stroke-width", 1.5);
+
+nodeGroups.append("text")
+  .attr("text-anchor", "middle")
+  .attr("dy", d => -d.r - 8)
+  .attr("font-size", 11)
+  .attr("fill", "#b8b6ae")
+  .text(d => d.name);
+
+const badgeGroups = nodeGroups.append("g")
+  .attr("transform", d => "translate(" + (-8 * (Math.max(1, d.kinds.length) - 1)) + "," + (d.r + 14) + ")");
+
+DATA.nodes.forEach(n => {
+  const uniqueKinds = [...new Set(n.kinds)];
+  n._badges = uniqueKinds;
+});
+
+nodeGroups.each(function(n) {
+  const uniqueKinds = [...new Set(n.kinds)];
+  const g = d3.select(this);
+  uniqueKinds.forEach((k, i) => {
+    const good = KIND_GOOD[k];
+    const bg = g.append("g")
+      .attr("transform", "translate(" + (i * 16 - (uniqueKinds.length - 1) * 8) + "," + (n.r + 14) + ")");
+    bg.append("circle").attr("r", 7).attr("fill", GOOD_COLORS[good]);
+    bg.append("text").attr("text-anchor", "middle").attr("dy", 3)
+      .attr("font-size", 9).attr("font-weight", 600).attr("fill", "#14161a")
+      .text(GOOD_LETTERS[good]);
+  });
+});
+
+function showInfo(n) {
+  const produces = n.kinds.length
+    ? [...new Set(n.kinds)].map(k => KIND_LABELS_RU[k]).join(", ")
+    : "ничего";
+  const state = n.state_name || "нейтральный";
+  const cap = n.is_capital ? " (столица)" : "";
+  document.getElementById("info").textContent =
+    n.name + cap + " — население " + n.population.toLocaleString("ru") +
+    ", " + state + ", производит: " + produces + ", до фронта: " + n.distance_to_front + " прыж.";
+}
+
+// Start from a circle layout (not d3's default tiny spiral-near-origin) and
+// tick the simulation synchronously - relying on the automatic .on("tick")
+// ticker (driven by requestAnimationFrame) failed in this environment: when
+// the browser tab isn't actually being composited/painted, rAF callbacks
+// never fire, so nodes never left their initial spawn point ("all in one
+// corner"). Computing every tick in a plain loop has no such dependency.
+const cx0 = SIM_W / 2, cy0 = SIM_H / 2, R0 = Math.min(SIM_W, SIM_H) / 2 - 80;
+DATA.nodes.forEach((n, i) => {
+  const angle = (i / DATA.nodes.length) * 2 * Math.PI;
+  n.x = cx0 + R0 * Math.cos(angle);
+  n.y = cy0 + R0 * Math.sin(angle);
+});
+
+const sim = d3.forceSimulation(DATA.nodes)
+  .force("link", d3.forceLink(DATA.edges).id(d => d.id).distance(160).strength(0.4))
+  .force("charge", d3.forceManyBody().strength(-650))
+  .force("center", d3.forceCenter(SIM_W / 2, SIM_H / 2))
+  .force("collide", d3.forceCollide().radius(d => d.r + 26))
+  .stop();
+
+for (let i = 0; i < 400; i++) {
+  sim.tick();
+  DATA.nodes.forEach(n => {
+    n.x = Math.max(n.r + 30, Math.min(SIM_W - n.r - 30, n.x));
+    n.y = Math.max(n.r + 30, Math.min(SIM_H - n.r - 30, n.y));
+  });
+}
+
+linkLines
+  .attr("x1", d => nodeById[d.a].x).attr("y1", d => nodeById[d.a].y)
+  .attr("x2", d => nodeById[d.b].x).attr("y2", d => nodeById[d.b].y);
+nodeGroups.attr("transform", d => "translate(" + d.x + "," + d.y + ")");
+</script>
+</body>
+</html>
